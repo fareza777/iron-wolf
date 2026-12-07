@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { later } from '../core/schedule';
 import { MechBody } from './mech';
 import { CameraRig } from './camera';
 import type { Damageable, Game } from './context';
@@ -46,6 +47,7 @@ export class Player implements Damageable {
     this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height);
     g.scene.add(this.body.root);
     this.rig = new CameraRig(g.renderer.camera);
+    this.rig.blocked = (p) => g.level.inside(p);
     this.body.onFootstep = (p) => this.footstep(p);
   }
 
@@ -84,7 +86,7 @@ export class Player implements Damageable {
     const p = this.center(v1).clone();
     this.g.fx.explosion(p, 1.6);
     this.g.audio.play('explosion', { volume: 1.4 });
-    setTimeout(() => this.g.fx.explosion(p.clone().add(new THREE.Vector3(2, -2, 1)), 1.2), 500);
+    later(() => this.g.fx.explosion(p.clone().add(new THREE.Vector3(2, -2, 1)), 1.2), 500);
     this.onDeath?.();
   }
 
@@ -250,7 +252,7 @@ export class Player implements Damageable {
     this.missileCd = w.cooldown; this.heat += w.heat;
     const target = this.lockProgress >= 1 ? this.lockTarget ?? undefined : undefined;
     for (let i = 0; i < w.count; i++) {
-      setTimeout(() => {
+      later(() => {
         if (!this.alive) return;
         const from = this.muzzle(i % 2 ? 'missileL' : 'missileR', new THREE.Vector3());
         const fwd = this.aimPoint.clone().sub(from).normalize();

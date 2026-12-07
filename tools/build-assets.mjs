@@ -1,7 +1,7 @@
 // Raw Tripo GLBs (tools/raw) -> optimized web GLBs (public/models)
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { textureCompress, meshopt, prune, dedup, resample } from '@gltf-transform/functions';
+import { textureCompress, meshopt, prune, dedup, resample, dequantize } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { mat4, vec3 } from 'gl-matrix';
@@ -55,7 +55,8 @@ function stripRootMotion(anim, name) {
   }
 }
 
-const only = process.argv.slice(2);
+const ue = process.argv.includes('--ue');
+const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 for (const [key, cfg] of Object.entries(ASSETS)) {
   if (only.length && !only.includes(key)) continue;
   const src = `tools/raw/${cfg.src}.glb`;
@@ -74,6 +75,15 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     const m = CLIP_NAMES.find(([re]) => re.test(anim.getName()));
     const name = m ? m[1] : anim.getName();
     anim.setName(name); stripRootMotion(anim, name);
+  }
+  if (ue) {
+    // Unreal Interchange: no meshopt/quantization/webp
+    for (const ext of doc.getRoot().listExtensionsUsed()) ext.dispose();
+    await doc.transform(dequantize(), dedup(), prune(), textureCompress({ encoder: sharp, targetFormat: 'png', resize: [2048, 2048] }));
+    fs.mkdirSync('tools/ue', { recursive: true });
+    await io.write(`tools/ue/${key}.glb`, doc);
+    console.log('ue', key, (fs.statSync(`tools/ue/${key}.glb`).size / 1024 / 1024).toFixed(2), 'MB');
+    continue;
   }
   await doc.transform(
     dedup(), prune(), resample(),

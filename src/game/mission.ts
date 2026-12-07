@@ -127,8 +127,8 @@ export class Mission {
     this.cine((cam, dt) => {
       t += dt;
       const k = ease(Math.min(1, t / 9));
-      cam.position.lerpVectors(V(-14, 9, 175), V(-4, 6, 238), k);
-      cam.lookAt(V(6, 26, 320).lerp(land.clone().setY(land.y + 30), k));
+      cam.position.lerpVectors(V(70, 14, 250), V(42, 7, 282), k);
+      cam.lookAt(V(-20, 22, 300).lerp(land.clone().setY(land.y + 24), k));
       cam.fov = 42; cam.updateProjectionMatrix();
     });
     hud.fade(false);

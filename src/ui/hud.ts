@@ -47,6 +47,7 @@ export class Hud {
   }
 
   setWaypoint(p: THREE.Vector3 | null) { this.waypoint = p; }
+  getWaypoint() { return this.waypoint; }
 
   update(dt: number, s: {
     armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; shutdown: boolean;

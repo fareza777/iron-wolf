@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { later } from '../core/schedule';
 import type { Damageable, Game } from './context';
 import type { Projectiles } from './projectiles';
 import type { Player } from './player';
@@ -113,7 +114,7 @@ export class Drone extends Enemy {
       const from = this.pos.clone().add(new THREE.Vector3(0, -1, 0));
       const aim = this.player.center(new THREE.Vector3()).add(this.player.vel.clone().multiplyScalar(0.6)).add(new THREE.Vector3(rnd(-3, 3), rnd(-2, 2), rnd(-3, 3)));
       const dir = aim.sub(from).normalize();
-      for (let i = 0; i < 3; i++) setTimeout(() => { if (this.alive) { this.proj.bolt(from, dir.clone().multiplyScalar(95), 9, 'enemy', 0xff4020, 0.7); this.g.audio.play('enemy_shot', { pos: from, volume: 0.4, range: 120 }); } }, i * 110);
+      for (let i = 0; i < 3; i++) later(() => { if (this.alive) { this.proj.bolt(from, dir.clone().multiplyScalar(95), 9, 'enemy', 0xff4020, 0.7); this.g.audio.play('enemy_shot', { pos: from, volume: 0.4, range: 120 }); } }, i * 110);
       this.g.fx.muzzle(from, dir, 0.6, 0xff5030);
     }
   }
@@ -201,7 +202,7 @@ export class HoverTank extends Enemy {
     const c = this.center(new THREE.Vector3());
     this.g.fx.explosion(c, 1.3);
     this.g.audio.play('explosion', { pos: c, volume: 1.2, range: 260 });
-    setTimeout(() => this.g.fx.explosion(c.clone().add(new THREE.Vector3(2, 1, -1)), 0.8), 260);
+    later(() => this.g.fx.explosion(c.clone().add(new THREE.Vector3(2, 1, -1)), 0.8), 260);
     for (const m of this.mats) m.color.multiplyScalar(0.18);
     this.root.rotation.z += 0.12;
     this.root.position.y = heightAt(this.pos.x, this.pos.z) - 0.4;
@@ -232,7 +233,7 @@ export class WalkerMech extends Enemy {
     super(g, proj, player, boss ? 4200 : 520);
     this.boss = boss;
     const asset = g.assets.get(boss ? 'boss_mech' : 'scout_mech') ?? g.assets.get('boss_mech')!;
-    this.body = new MechBody(asset, boss ? 18 : 10, { tint: boss ? undefined : 0xd8c8c0 });
+    this.body = new MechBody(asset, boss ? 18 : 10);
     this.radius = boss ? 6.5 : 3.8;
     this.root = this.body.root;
     this.walk = boss ? 5 : 7; this.run = boss ? 8 : 12;
@@ -304,7 +305,7 @@ export class WalkerMech extends Enemy {
     if (this.rocketT <= 0) {
       this.rocketT = this.phase === 2 ? rnd(5, 7) : rnd(7, 9);
       const n = this.phase === 2 ? 12 : 8;
-      for (let i = 0; i < n; i++) setTimeout(() => {
+      for (let i = 0; i < n; i++) later(() => {
         if (!this.alive) return;
         const from = this.body.boneWorld(i % 2 ? 'L_Clavicle' : 'R_Clavicle', new THREE.Vector3()); from.y += 2.5;
         const tgt = this.player.pos.clone().add(new THREE.Vector3(rnd(-10, 10), 0, rnd(-10, 10)));
@@ -332,12 +333,12 @@ export class WalkerMech extends Enemy {
     g.fx.explosion(c, this.boss ? 1.8 : 1.2);
     g.audio.play('explosion', { pos: c, volume: 1.4, range: 300 });
     const n = this.boss ? 10 : 3;
-    for (let i = 1; i <= n; i++) setTimeout(() => {
+    for (let i = 1; i <= n; i++) later(() => {
       const p = this.center(new THREE.Vector3()).add(new THREE.Vector3(rnd(-4, 4), rnd(-5, 4), rnd(-4, 4)));
       g.fx.explosion(p, this.boss ? rnd(0.8, 1.6) : 0.7);
       g.audio.play('explosion', { pos: p, volume: 1, range: 300 });
     }, i * (this.boss ? 330 : 400));
-    setTimeout(() => {
+    later(() => {
       this.body.darken();
       if (this.boss) { const p = this.pos.clone().setY(this.pos.y + 2); g.fx.explosion(p, 3.2, { debris: 30 }); g.audio.play('explosion', { volume: 1.6, rate: 0.6 }); }
       g.fx.addFire(this.pos.clone().setY(this.pos.y + 1.5), this.boss ? 1.6 : 0.9, 120);

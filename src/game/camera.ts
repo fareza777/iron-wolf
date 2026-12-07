@@ -13,6 +13,7 @@ export class CameraRig {
   fovKick = 0;
   cinematic: null | ((cam: THREE.PerspectiveCamera, dt: number) => void) = null;
   private sensitivity = 0.0022;
+  blocked: (p: THREE.Vector3) => boolean = () => false;
 
   constructor(readonly cam: THREE.PerspectiveCamera) {}
 
@@ -43,6 +44,13 @@ export class CameraRig {
       const dist = height * 2.35;
       const want = pivot.clone().addScaledVector(aim, -dist).addScaledVector(right, -height * 0.34);
       want.y += height * 0.18;
+      // pull in toward the pivot when buildings block the view
+      const seg = want.clone().sub(pivot);
+      const len = seg.length(); seg.divideScalar(len);
+      for (let d = 2; d <= len + 1.5; d += 1) {
+        const q = pivot.clone().addScaledVector(seg, Math.min(d, len + 1.5));
+        if (this.blocked(q)) { const keep = Math.max(height * 1.15, d - 2.5); want.copy(pivot).addScaledVector(seg, keep); want.y += (len - keep) * 0.6; break; }
+      }
       const gh = heightAt(want.x, want.z) + 1.5;
       if (want.y < gh) want.y = gh;
       const lookAt = pivot.clone().addScaledVector(aim, 60).addScaledVector(right, -height * 0.12);

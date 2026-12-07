@@ -6,3 +6,12 @@ tools/qa-*
 tools/renders
 tools/tmp
 *.log
+tools/capture
+tools/ue/*.glb
+tools/ue/render
+tools/ue/*.png
+tools/ue/out.txt
+tools/video/tmp
+tools/video/timelapse
+tools/video/fonts
+tools/video/*.jpg

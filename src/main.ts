@@ -15,6 +15,8 @@ import { Mission } from './game/mission';
 import type { Game } from './game/context';
 import { WORLD, PLAYER } from './config';
 import { crazy } from './platform';
+import { Autopilot } from './game/autopilot';
+import { tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -123,10 +125,18 @@ async function boot() {
   addEventListener('keydown', (e) => { if (e.code === 'KeyM') audio.setMuted(!audio.muted); });
 
   if (input.qa) (window as unknown as Record<string, unknown>).__qa = { g, player, mission, startGame, fx, THREE };
+  const autopilot = dbg.has('autopilot') || dbg.has('record') ? new Autopilot(g, player, mission, () => hud.getWaypoint()) : null;
+  const recording = dbg.has('record');
+  const recEvents: { t: number; name: string; idx: number; vol: number; rate: number }[] = [];
+  let simTime = 0;
+  if (recording) audio.recorder = (e) => recEvents.push({ t: simTime, ...e });
   const clock = new THREE.Clock();
-  const tick = () => {
-    requestAnimationFrame(tick);
-    const rawDt = Math.min(clock.getDelta(), 1 / 20);
+  const tick = (fixedDt?: number) => {
+    if (!recording) requestAnimationFrame(() => tick());
+    const rawDt = fixedDt ?? Math.min(clock.getDelta(), 1 / 20);
+    simTime += rawDt;
+    if (autopilot && playing) autopilot.update(rawDt * g.timeScale);
+    tickSchedule(rawDt * g.timeScale);
     const dt = rawDt * g.timeScale;
     if (playing) g.stats.time += rawDt;
     player.update(dt);
@@ -148,7 +158,13 @@ async function boot() {
     renderer.render(rawDt);
     input.endFrame();
   };
-  tick();
+  if (recording) Object.assign(window as unknown as Record<string, unknown>, {
+    __frame: (n: number, dt: number) => { for (let i = 0; i < n; i++) tick(dt); },
+    __events: () => recEvents.splice(0),
+    __start: (stage: number) => { audio.recorder = (e) => recEvents.push({ t: simTime, ...e }); g.stats = { kills: 0, shots: 0, hits: 0, damageTaken: 0, time: 0 }; startGame(stage); },
+    __time: () => simTime,
+  });
+  else tick();
   void heightAt;
 }
 

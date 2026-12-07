@@ -43,5 +43,17 @@
   "boss_idle": "01a24f80-4e79-754a-9b1e-447a9cd95dca",
   "boss_death": "01a24f80-509c-76c0-a624-2339150f4aca",
   "boss_intro": "01a24f80-52e8-7990-967d-e9411a8fbc16"
- }
+ },
+ "scout_mech": "01a24f82-6900-771c-a86e-bad87088d1b5",
+ "rigged_scout": "01a24f86-961e-7748-ae94-7e09661db5e8",
+ "hover_tank_v2_model": "01a24f80-8cb3-7dca-8784-c51f4a8fdd59",
+ "boss_segmented": "01a24f82-3423-74b9-b853-2bf03aa6520d",
+ "props_v2": {
+  "tank_wreck": "01a24f82-cf20-70f5-afc1-e9c946d912bf",
+  "highway_ruin": "01a24f82-9c08-78fc-96bd-b63e3482720c",
+  "factory_ruin": "01a24f83-1d3c-7388-94ae-46532bcbff15",
+  "jersey_barrier": "01a24f82-bfd3-7824-90e6-ea85bc2bf7d7",
+  "sandbags": "01a24f82-caac-741e-b61c-2d82e7afcd48"
+ },
+ "export_scout": "01a24fb6-9cf4-7470-ba8d-b1738e2e932c"
 }

@@ -79,11 +79,11 @@ export class Effects {
   explosion(pos: THREE.Vector3, scale = 1, opts: { debris?: number; ground?: boolean; color?: number } = {}) {
     const s = scale;
     const ground = opts.ground ?? pos.y - heightAt(pos.x, pos.z) < 3 * s;
-    this.glow.spawn({ pos, life: 0.18, size: 26 * s, sizeEnd: 40 * s, color: 0xffd9a0, alpha: 1.6, alphaEnd: 0 });
-    for (let i = 0; i < 18 * s + 6; i++) {
+    this.glow.spawn({ pos, life: 0.16, size: 18 * Math.sqrt(s), sizeEnd: 28 * Math.sqrt(s), color: 0xffc890, alpha: 0.9, alphaEnd: 0 });
+    for (let i = 0; i < Math.min(40, 14 * s + 6); i++) {
       const d = rndDir(); if (ground) d.y = Math.abs(d.y) * 0.9 + 0.1;
       this.fire.spawn({ pos: pos.clone().addScaledVector(d, rnd(0, 2.5 * s)), vel: d.multiplyScalar(rnd(4, 16) * s), life: rnd(0.45, 0.9), size: rnd(4, 7) * s, sizeEnd: rnd(8, 13) * s,
-        color: 0xffb060, colorEnd: 0x8a1e04, alpha: 1.4, alphaEnd: 0, drag: 2.2, gravity: -3, rotVel: rnd(-1, 1) });
+        color: 0xff9a48, colorEnd: 0x7a1a04, alpha: 0.85, alphaEnd: 0, drag: 2.2, gravity: -3, rotVel: rnd(-1, 1) });
     }
     for (let i = 0; i < 14 * s + 6; i++) {
       const d = rndDir(); if (ground) d.y = Math.abs(d.y) * 0.7 + 0.2;
@@ -107,7 +107,7 @@ export class Effects {
     }
     const nd = opts.debris ?? Math.round(8 * s);
     for (let i = 0; i < nd; i++) this.spawnDebris(pos, s);
-    this.flash(pos.clone().setY(pos.y + 3), 900 * s, 0.6 + 0.3 * s);
+    this.flash(pos.clone().setY(pos.y + 3), 700 * Math.min(1.5, s), 0.6 + 0.3 * Math.min(1.5, s));
     this.shake = Math.min(1.5, this.shake + 0.35 * s);
   }
 

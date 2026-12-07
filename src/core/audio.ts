@@ -15,6 +15,8 @@ export class Audio {
   private listenerPos = new THREE.Vector3();
   private lastPlay = new Map<string, number>();
   muted = false;
+  /** Capture hook: logs every one-shot so footage can be re-scored offline in sync. */
+  recorder: ((e: { name: string; idx: number; vol: number; rate: number }) => void) | null = null;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -62,8 +64,10 @@ export class Audio {
       if (vol < 0.01) return;
     }
     const src = this.ctx.createBufferSource();
-    src.buffer = list[(Math.random() * list.length) | 0];
+    const idx = (Math.random() * list.length) | 0;
+    src.buffer = list[idx];
     src.playbackRate.value = (opts.rate ?? 1) * (0.94 + Math.random() * 0.12);
+    this.recorder?.({ name, idx, vol, rate: src.playbackRate.value });
     const g = this.ctx.createGain(); g.gain.value = vol;
     src.connect(g).connect(this.sfx);
     src.start();
