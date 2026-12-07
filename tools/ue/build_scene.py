@@ -90,7 +90,7 @@ ppv = spawn(unreal.PostProcessVolume, V(0, 0, 0), label='Post')
 ppv.set_editor_property('unbound', True)
 s = ppv.settings
 for k, v in [('override_auto_exposure_method', True), ('auto_exposure_method', unreal.AutoExposureMethod.AEM_MANUAL),
-             ('override_auto_exposure_bias', True), ('auto_exposure_bias', 10.8),
+             ('override_auto_exposure_bias', True), ('auto_exposure_bias', 10.3),
              ('override_bloom_intensity', True), ('bloom_intensity', 1.2),
              ('override_vignette_intensity', True), ('vignette_intensity', 0.55),
              ('override_film_grain_intensity', True), ('film_grain_intensity', 0.25),

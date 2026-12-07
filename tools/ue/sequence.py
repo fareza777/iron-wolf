@@ -33,7 +33,7 @@ for name, secs, cam_keys, movers, focal in SHOTS:
     if old: eas.destroy_actor(old)
     cam = eas.spawn_actor_from_class(unreal.CineCameraActor, cam_keys[0][1])
     cam.set_actor_label('Cam_' + name)
-    cc = cam.get_cine_camera_component(); cc.current_focal_length = focal; cc.current_aperture = 8.0
+    cc = cam.get_cine_camera_component(); cc.current_focal_length = focal; cc.current_aperture = 2.8
     fs = cc.focus_settings; fs.manual_focus_distance = (cam_keys[0][2] - cam_keys[0][1]).length(); cc.focus_settings = fs
     pps = cc.post_process_settings
     pps.override_auto_exposure_bias = True; pps.auto_exposure_bias = EXPO.get(name, 10.0)
