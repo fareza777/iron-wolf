@@ -77,10 +77,10 @@ CUR = 'CURRENT GAMEPLAY  ·  playable in browser  ·  Tripo AI assets'
 FUT = 'FUTURE CONCEPT  ·  NOT GAMEPLAY  ·  Unreal Engine 5 render of Tripo assets'
 parts = [
     black('t00', 3.0, card('c00', None, [('F7 DEVELOPER PRESENTS', 64, GREY, teko), ('made with Tripo AI + Devin', 40, AMBER, raj)], center=True, bg=True)),
-    seg('t01', f'{BOSS}/frames/%05d.jpg', int(3.0 * 30), 4.0, 30, card('c01', CUR, [('CHAPTER ZERO', 96, AMBER, teko), ('Kessel Front', 44, WHITE, raj)]), f'{BOSS}/audio.wav', 3.0),
-    seg('t02', f'{BOSS}/frames/%05d.jpg', int(17.0 * 30), 3.5, 30, card('c02', CUR, [('Pilot a 100-ton war machine', 64, WHITE, teko)]), f'{BOSS}/audio.wav', 17.0),
-    seg('t03', f'{BOSS}/frames/%05d.jpg', int(27.0 * 30), 3.0, 30, card('c03', CUR, [('Missiles. Lasers. Jump jets.', 64, WHITE, teko)]), f'{BOSS}/audio.wav', 27.0),
-    seg('t04', f'{BOSS}/frames/%05d.jpg', int(49.0 * 30), 3.0, 30, card('c04', CUR, [('Bring down the WARLORD', 64, WHITE, teko)]), f'{BOSS}/audio.wav', 49.0),
+    seg('t01', f'{BOSS}/frames/%05d.jpg', int(6.8 * 30), 4.0, 30, card('c01', CUR, [('CHAPTER ZERO', 96, AMBER, teko), ('Kessel Front', 44, WHITE, raj)]), f'{BOSS}/audio.wav', 6.8),
+    seg('t02', f'{BOSS}/frames/%05d.jpg', int(13.0 * 30), 3.5, 30, card('c02', CUR, [('Pilot a 100-ton war machine', 64, WHITE, teko)]), f'{BOSS}/audio.wav', 13.0),
+    seg('t03', f'{BOSS}/frames/%05d.jpg', int(22.5 * 30), 3.5, 30, card('c03', CUR, [('Missiles. Lasers. Jump jets.', 64, WHITE, teko)]), f'{BOSS}/audio.wav', 22.5),
+    seg('t04', f'{BOSS}/frames/%05d.jpg', int(28.4 * 30), 3.5, 30, card('c04', CUR, [('Bring down the WARLORD', 64, WHITE, teko)]), f'{BOSS}/audio.wav', 28.4),
     black('t05', 3.5, card('c05', None, [('BEYOND CHAPTER ZERO', 110, AMBER, teko), ('future concept — not current gameplay', 40, GREY, raj)], center=True, bg=True)),
 ]
 ue_shots = [('S1_Legion', 6.0, 'The Legion marches on Halvard', 1.0, (0.6, 3.5), 0),

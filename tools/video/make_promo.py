@@ -73,14 +73,14 @@ def still(name, img, dur, ov=None):
     return out
 
 parts = [
-    clip('p0_hook', f'{BOSS}/frames', 23.5, 3.0, f'{BOSS}/audio.wav', ov_hook, zoom=1.06),
+    clip('p0_hook', f'{BOSS}/frames', 21.5, 3.0, f'{BOSS}/audio.wav', ov_hook, zoom=1.06),
     clip('p1_devin', 'tools/video/timelapse', 0, 9.0, None, ov_devin),
     still('p2_before', 'tools/qa-ao2/00-title.jpg', 2.0, ov_before),
-    clip('p3_after_intro', f'{BOSS}/frames', 10.3, 4.0, f'{BOSS}/audio.wav', ov_after),
-    clip('p4_fight_a', f'{BOSS}/frames', 33.0, 5.0, f'{BOSS}/audio.wav', ov_live),
-    clip('p5_fight_b', f'{BOSS}/frames', 27.0, 3.0, f'{BOSS}/audio.wav', ov_live),
-    clip('p6_victory', f'{BOSS}/frames', 49.0, 2.0, f'{BOSS}/audio.wav', ov_live),
-    clip('p7_outro', f'{BOSS}/frames', 54.5, 7.0, f'{BOSS}/audio.wav', ov_outro, fade_out=1.0, vol=0.6),
+    clip('p3_after_intro', f'{BOSS}/frames', 4.6, 2.5, f'{BOSS}/audio.wav', ov_after),
+    clip('p4_fight_a', f'{BOSS}/frames', 6.8, 5.5, f'{BOSS}/audio.wav', ov_live),
+    clip('p5_fight_b', f'{BOSS}/frames', 22.8, 4.0, f'{BOSS}/audio.wav', ov_live),
+    clip('p6_victory', f'{BOSS}/frames', 28.4, 3.0, f'{BOSS}/audio.wav', ov_live),
+    clip('p7_outro', f'{BOSS}/frames', 34.5, 4.5, f'{BOSS}/audio.wav', ov_outro, fade_out=1.0, vol=0.6),
 ]
 lst = f'{T}/list.txt'
 open(lst, 'w').write(''.join(f"file '{os.path.abspath(p)}'\n" for p in parts))
