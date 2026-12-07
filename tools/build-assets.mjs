@@ -1,0 +1,86 @@
+// Raw Tripo GLBs (tools/raw) -> optimized web GLBs (public/models)
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { textureCompress, meshopt, prune, dedup, resample } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import sharp from 'sharp';
+import { mat4, vec3 } from 'gl-matrix';
+import fs from 'node:fs';
+
+const ASSETS = {
+  player_mech: { src: 'player_mech_anim', tex: 2048 },
+  boss_mech: { src: 'boss_mech_anim', tex: 2048 },
+  scout_mech: { src: 'scout_mech_anim', tex: 1024 },
+  hover_tank: { src: 'hover_tank', tex: 1024 },
+  drone: { src: 'drone', tex: 1024 },
+  ruin_building: { src: 'ruin_building', tex: 2048 },
+  wrecked_car: { src: 'wrecked_car', tex: 1024 },
+  container: { src: 'container', tex: 1024 },
+  mech_wreck: { src: 'mech_wreck', tex: 1024 },
+  tank_wreck: { src: 'tank_wreck', tex: 1024 },
+  highway_ruin: { src: 'highway_ruin', tex: 2048 },
+  factory_ruin: { src: 'factory_ruin', tex: 2048 },
+  jersey_barrier: { src: 'jersey_barrier', tex: 512 },
+  sandbags: { src: 'sandbags', tex: 512 },
+};
+const CLIP_NAMES = [
+  [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],
+  [/hit by a massive explosion/i, 'death'], [/spreads both arms/i, 'intro'],
+];
+const LOOPING = new Set(['idle', 'walk', 'run']);
+
+await MeshoptDecoder.ready; await MeshoptEncoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
+  .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+
+// Remove horizontal (world XZ) root drift from the hip track so locomotion is in-place;
+// gameplay code drives actual movement. Vertical bob is preserved.
+function stripRootMotion(anim, name) {
+  for (const ch of anim.listChannels()) {
+    const node = ch.getTargetNode();
+    if (ch.getTargetPath() !== 'translation' || !/^(Hip|Hips|Pelvis)$/i.test(node.getName())) continue;
+    const parent = node.getParentNode();
+    const pm = parent ? parent.getWorldMatrix() : mat4.create();
+    const inv = mat4.invert(mat4.create(), pm);
+    const out = ch.getSampler().getOutput(); const arr = out.getArray().slice(); const n = arr.length / 3;
+    const world = []; for (let i = 0; i < n; i++) world.push(vec3.transformMat4(vec3.create(), arr.subarray(i * 3, i * 3 + 3), pm));
+    const first = world[0], last = world[n - 1];
+    for (let i = 0; i < n; i++) {
+      const w = world[i];
+      if (LOOPING.has(name)) { const t = n > 1 ? i / (n - 1) : 0; w[0] -= first[0] + (last[0] - first[0]) * t; w[2] -= first[2] + (last[2] - first[2]) * t; w[0] += first[0]; w[2] += first[2]; }
+      else if (name !== 'death') { w[0] = first[0]; w[2] = first[2]; }
+      const l = vec3.transformMat4(vec3.create(), w, inv); arr.set(l, i * 3);
+    }
+    out.setArray(arr);
+  }
+}
+
+const only = process.argv.slice(2);
+for (const [key, cfg] of Object.entries(ASSETS)) {
+  if (only.length && !only.includes(key)) continue;
+  const src = `tools/raw/${cfg.src}.glb`;
+  if (!fs.existsSync(src)) { console.log('skip (missing)', key); continue; }
+  const doc = await io.read(src);
+  // Tripo animated exports pack roughness in R and metalness in G; glTF expects G=roughness, B=metalness.
+  for (const tex of doc.getRoot().listTextures()) {
+    if (!/_rm$/.test(tex.getName())) continue;
+    const { data, info } = await sharp(Buffer.from(tex.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const out = Buffer.alloc(info.width * info.height * 3);
+    for (let i = 0, j = 0; i < data.length; i += info.channels, j += 3) { out[j] = 255; out[j + 1] = data[i]; out[j + 2] = data[i + 1]; }
+    tex.setImage(new Uint8Array(await sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+    console.log('  swizzled', tex.getName());
+  }
+  for (const anim of doc.getRoot().listAnimations()) {
+    const m = CLIP_NAMES.find(([re]) => re.test(anim.getName()));
+    const name = m ? m[1] : anim.getName();
+    anim.setName(name); stripRootMotion(anim, name);
+  }
+  await doc.transform(
+    dedup(), prune(), resample(),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: 82 }),
+    meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
+  );
+  fs.mkdirSync('public/models', { recursive: true });
+  await io.write(`public/models/${key}.glb`, doc);
+  console.log(key, (fs.statSync(`public/models/${key}.glb`).size / 1024 / 1024).toFixed(2), 'MB', doc.getRoot().listAnimations().map(a => a.getName()).join(','));
+}

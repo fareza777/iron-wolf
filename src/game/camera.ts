@@ -1,0 +1,76 @@
+import * as THREE from 'three';
+import { heightAt } from '../world/terrain';
+import { noise2 } from '../core/noise';
+
+/** Over-the-shoulder chase cam with spring lag, cockpit mode, trauma-based shake and cinematic overrides. */
+export class CameraRig {
+  yaw = Math.PI;
+  pitch = -0.08;
+  cockpit = false;
+  private pos = new THREE.Vector3();
+  private look = new THREE.Vector3();
+  private t = 0;
+  fovKick = 0;
+  cinematic: null | ((cam: THREE.PerspectiveCamera, dt: number) => void) = null;
+  private sensitivity = 0.0022;
+
+  constructor(readonly cam: THREE.PerspectiveCamera) {}
+
+  aimDir(out = new THREE.Vector3()) {
+    return out.set(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)).normalize();
+  }
+
+  rotate(dx: number, dy: number) {
+    this.yaw -= dx * this.sensitivity;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * this.sensitivity, -0.6, 0.45);
+  }
+
+  snap(target: THREE.Vector3, height: number) {
+    this.update(0, target, height, 0, true);
+  }
+
+  update(dt: number, target: THREE.Vector3, height: number, shake: number, snap = false, cockpitPos?: THREE.Vector3) {
+    this.t += dt;
+    if (this.cinematic) { this.cinematic(this.cam, dt); this.applyShake(shake * 0.5); return; }
+    const aim = this.aimDir();
+    if (this.cockpit && cockpitPos) {
+      this.cam.position.copy(cockpitPos);
+      this.cam.lookAt(cockpitPos.clone().add(aim));
+      this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 68 + this.fovKick, 1 - Math.exp(-dt * 8));
+    } else {
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      const pivot = target.clone().setY(target.y + height * 1.02);
+      const dist = height * 2.35;
+      const want = pivot.clone().addScaledVector(aim, -dist).addScaledVector(right, -height * 0.34);
+      want.y += height * 0.18;
+      const gh = heightAt(want.x, want.z) + 1.5;
+      if (want.y < gh) want.y = gh;
+      const lookAt = pivot.clone().addScaledVector(aim, 60).addScaledVector(right, -height * 0.12);
+      const k = snap ? 1 : 1 - Math.exp(-dt * 10);
+      this.pos.lerp(want, k);
+      this.look.lerp(lookAt, snap ? 1 : 1 - Math.exp(-dt * 16));
+      this.cam.position.copy(this.pos);
+      this.cam.lookAt(this.look);
+      this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 55 + this.fovKick, 1 - Math.exp(-dt * 6));
+    }
+    this.fovKick *= Math.exp(-dt * 4);
+    this.cam.updateProjectionMatrix();
+    this.applyShake(shake);
+  }
+
+  private applyShake(trauma: number) {
+    const s = trauma * trauma;
+    if (s < 1e-4) return;
+    const t = this.t * 22;
+    this.cam.rotateX((noise2(t, 1.3) - 0.5) * 0.06 * s);
+    this.cam.rotateY((noise2(t, 7.1) - 0.5) * 0.06 * s);
+    this.cam.rotateZ((noise2(t, 13.7) - 0.5) * 0.08 * s);
+    this.cam.position.y += (noise2(t, 21.1) - 0.5) * 0.8 * s;
+  }
+
+  /** Point the crosshair ray: from camera through screen center. */
+  crosshairRay(origin: THREE.Vector3, dir: THREE.Vector3) {
+    this.cam.getWorldPosition(origin);
+    this.cam.getWorldDirection(dir);
+  }
+}

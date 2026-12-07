@@ -1,0 +1,8 @@
+node_modules
+dist
+tools/raw
+tools/*.hdr
+tools/qa-*
+tools/renders
+tools/tmp
+*.log

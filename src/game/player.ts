@@ -1,0 +1,286 @@
+import * as THREE from 'three';
+import { MechBody } from './mech';
+import { CameraRig } from './camera';
+import type { Damageable, Game } from './context';
+import type { Projectiles } from './projectiles';
+import { PLAYER, WEAPONS } from '../config';
+import { heightAt } from '../world/terrain';
+
+export const MODEL_FACING = 0; // radians added so the Tripo model's front aligns with +Z heading
+
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
+
+export class Player implements Damageable {
+  team = 'player' as const;
+  alive = true;
+  radius = 4.2;
+  metal = true;
+  readonly body: MechBody;
+  readonly rig: CameraRig;
+  readonly pos = new THREE.Vector3();
+  readonly vel = new THREE.Vector3();
+  legYaw = Math.PI;
+  armor = PLAYER.armor;
+  heat = 0;
+  fuel = PLAYER.jetFuel;
+  shutdown = 0;
+  controllable = false;
+  invulnerable = false;
+  private vy = 0;
+  private grounded = true;
+  private cannonT = 0;
+  private cannonSide = 0;
+  missileCd = 0;
+  laserCd = 0;
+  laserT = 0;
+  lockTarget: Damageable | null = null;
+  lockProgress = 0;
+  readonly aimPoint = new THREE.Vector3();
+  private engine?: { set: (v: number, r?: number) => void; stop: () => void };
+  private jet?: { set: (v: number, r?: number) => void; stop: () => void };
+  onDamaged?: (amount: number) => void;
+  onDeath?: () => void;
+
+  constructor(private g: Game, private proj: Projectiles) {
+    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height);
+    g.scene.add(this.body.root);
+    this.rig = new CameraRig(g.renderer.camera);
+    this.body.onFootstep = (p) => this.footstep(p);
+  }
+
+  spawn(x: number, z: number, yaw: number) {
+    this.pos.set(x, heightAt(x, z), z);
+    this.legYaw = yaw; this.rig.yaw = yaw; this.rig.pitch = -0.06;
+    this.vel.set(0, 0, 0); this.vy = 0;
+    this.armor = PLAYER.armor; this.heat = 0; this.fuel = PLAYER.jetFuel; this.alive = true; this.shutdown = 0;
+    this.body.endOneShot(0);
+    this.syncBody();
+    this.rig.snap(this.pos, this.body.height);
+  }
+
+  startAudio() {
+    this.engine ??= this.g.audio.loop('engine_loop', 0.18);
+    this.jet ??= this.g.audio.loop('jumpjet_loop', 0);
+  }
+
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + this.body.height * 0.6); }
+
+  damage(amount: number, at: THREE.Vector3) {
+    if (!this.alive || this.invulnerable) return;
+    this.armor -= amount;
+    this.g.stats.damageTaken += amount;
+    this.body.flash(Math.min(0.6, amount / 60));
+    this.g.fx.shake = Math.min(1.2, this.g.fx.shake + amount / 120);
+    this.g.renderer.pulseChroma(amount / 80);
+    this.g.audio.play('hit_metal', { pos: at, volume: 0.8, rate: 0.7, minGap: 0.05 });
+    this.onDamaged?.(amount);
+    if (this.armor <= 0) { this.armor = 0; this.die(); }
+  }
+
+  private die() {
+    this.alive = false; this.controllable = false;
+    this.body.playOnce('death', 0.25);
+    const p = this.center(v1).clone();
+    this.g.fx.explosion(p, 1.6);
+    this.g.audio.play('explosion', { volume: 1.4 });
+    setTimeout(() => this.g.fx.explosion(p.clone().add(new THREE.Vector3(2, -2, 1)), 1.2), 500);
+    this.onDeath?.();
+  }
+
+  private footstep(p: THREE.Vector3) {
+    const camD = this.rig.cam.position.distanceTo(p);
+    this.g.audio.play('step', { pos: p, volume: 0.9, range: 60 });
+    this.g.fx.shake = Math.min(1, this.g.fx.shake + (this.rig.cockpit ? 0.22 : 0.12) * Math.max(0.2, 1 - camD / 80));
+    for (let i = 0; i < 5; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.g.fx.dust.spawn({ pos: new THREE.Vector3(p.x, heightAt(p.x, p.z) + 0.3, p.z), vel: new THREE.Vector3(Math.cos(a) * 4, 0.8, Math.sin(a) * 4), life: 1.6, size: 1.6, sizeEnd: 4.5, color: 0x7a6852, alpha: 0.5, alphaEnd: 0, drag: 2.5, fadeIn: 0.05 });
+    }
+    this.g.audio.scorePulse();
+  }
+
+  private syncBody() {
+    this.body.root.position.copy(this.pos);
+    this.body.root.rotation.y = this.legYaw + MODEL_FACING;
+  }
+
+  muzzle(name: 'cannon' | 'laser' | 'missileL' | 'missileR', out = new THREE.Vector3()) {
+    const b = this.body;
+    if (name === 'cannon') return b.boneWorld('R_Hand', out);
+    if (name === 'laser') return b.boneWorld('L_Hand', out);
+    b.boneWorld(name === 'missileL' ? 'L_Clavicle' : 'R_Clavicle', out);
+    return out.setY(out.y + b.height * 0.1);
+  }
+
+  update(dt: number) {
+    const g = this.g, inp = g.input, rig = this.rig;
+    const canAct = this.controllable && this.alive && this.shutdown <= 0;
+    if (this.controllable) rig.rotate(inp.mouseDX, inp.mouseDY);
+    if (inp.hit('KeyV')) { rig.cockpit = !rig.cockpit; g.hud.setCockpit(rig.cockpit); }
+
+    // --- movement
+    const fwd = v1.set(Math.sin(rig.yaw), 0, Math.cos(rig.yaw));
+    const right = v2.set(fwd.z, 0, -fwd.x);
+    const wish = v3.set(0, 0, 0);
+    if (canAct) {
+      if (inp.down('KeyW')) wish.add(fwd);
+      if (inp.down('KeyS')) wish.sub(fwd);
+      if (inp.down('KeyD')) wish.sub(right);
+      if (inp.down('KeyA')) wish.add(right);
+    }
+    const sprint = canAct && inp.down('ShiftLeft') && this.heat < 85;
+    const maxSpeed = (sprint ? PLAYER.runSpeed : PLAYER.walkSpeed) * (this.shutdown > 0 ? 0.2 : 1);
+    if (wish.lengthSq() > 0) {
+      wish.normalize();
+      const targetYaw = Math.atan2(wish.x, wish.z);
+      const diff = wrap(targetYaw - this.legYaw);
+      this.legYaw = wrap(this.legYaw + THREE.MathUtils.clamp(diff, -PLAYER.legTurnRate * dt, PLAYER.legTurnRate * dt));
+      // heavy machines move best along their legs' heading
+      const align = Math.max(0.25, Math.cos(diff));
+      wish.multiplyScalar(maxSpeed * align);
+    }
+    const accel = this.grounded ? PLAYER.accel : PLAYER.accel * 0.3;
+    this.vel.x += (wish.x - this.vel.x) * Math.min(1, accel * dt * 0.35);
+    this.vel.z += (wish.z - this.vel.z) * Math.min(1, accel * dt * 0.35);
+    if (sprint && wish.lengthSq() > 0) this.heat += 2.5 * dt;
+
+    // --- jump jets
+    const jetting = canAct && inp.down('Space') && this.fuel > 0;
+    if (jetting) {
+      this.vy += PLAYER.jetForce * dt; this.fuel = Math.max(0, this.fuel - 32 * dt); this.heat += 9 * dt; this.grounded = false;
+      for (const s of ['L_Foot', 'R_Foot']) {
+        const p = this.body.boneWorld(s, new THREE.Vector3());
+        g.fx.fire.spawn({ pos: p, vel: new THREE.Vector3(0, -22, 0), life: 0.18, size: 2.2, sizeEnd: 0.8, color: 0x9fd8ff, colorEnd: 0xff7a30, alpha: 1.5, alphaEnd: 0 });
+        g.fx.smoke.spawn({ pos: p.setY(p.y - 2), vel: new THREE.Vector3((Math.random() - 0.5) * 3, -6, (Math.random() - 0.5) * 3), life: 1.6, size: 2, sizeEnd: 7, color: 0x8a8278, alpha: 0.5, alphaEnd: 0, drag: 1.5, fadeIn: 0.05 });
+      }
+    } else if (this.grounded) this.fuel = Math.min(PLAYER.jetFuel, this.fuel + 18 * dt);
+    this.jet?.set(jetting ? 0.5 : 0, 1);
+    this.vy -= PLAYER.gravity * dt;
+    this.vy = Math.min(this.vy, 14);
+
+    if (rig.cinematic) { this.vy = 0; this.vel.set(0, 0, 0); }
+    else { this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt; this.pos.y += this.vy * dt; }
+    g.level.resolve(this.pos, 4, this.body.height);
+    const r = Math.hypot(this.pos.x, this.pos.z);
+    if (r > 320) { this.pos.x *= 320 / r; this.pos.z *= 320 / r; }
+    const gh = heightAt(this.pos.x, this.pos.z);
+    if (this.pos.y <= gh && !rig.cinematic) {
+      if (!this.grounded && this.vy < -8) this.land(-this.vy);
+      this.pos.y = gh; this.vy = 0; this.grounded = true;
+    } else if (this.pos.y > gh + 0.3) this.grounded = false;
+
+    // --- torso twist toward aim; legs follow when beyond the limit
+    let twist = wrap(rig.yaw - this.legYaw);
+    if (Math.abs(twist) > PLAYER.maxTorsoTwist) {
+      const over = twist - Math.sign(twist) * PLAYER.maxTorsoTwist;
+      this.legYaw = wrap(this.legYaw + over);
+      twist -= over;
+    }
+    this.body.torsoYaw += (twist - this.body.torsoYaw) * Math.min(1, dt * 7);
+    const speed = Math.hypot(this.vel.x, this.vel.z);
+    this.body.setLocomotion(this.grounded ? speed : 0, PLAYER.walkSpeed, PLAYER.runSpeed, dt);
+    this.syncBody();
+    this.body.update(dt);
+    this.engine?.set(0.14 + speed / PLAYER.runSpeed * 0.16, 0.85 + speed / PLAYER.runSpeed * 0.35);
+
+    // --- aiming
+    const origin = new THREE.Vector3(), dir = new THREE.Vector3();
+    rig.crosshairRay(origin, dir);
+    const hit = this.proj.raycast(origin.addScaledVector(dir, this.body.height * 1.9), dir, 700, 'player');
+    this.aimPoint.copy(hit ? hit.point : origin.clone().addScaledVector(dir, 700));
+    this.updateLock(origin, dir, dt);
+
+    // --- weapons & heat
+    this.cannonT -= dt; this.missileCd -= dt; this.laserCd -= dt;
+    if (canAct && inp.lmb && this.cannonT <= 0) this.fireCannon();
+    if (canAct && inp.rmbPressed && this.missileCd <= 0) this.fireMissiles();
+    if (canAct && inp.hit('KeyE') && this.laserCd <= 0) { this.laserT = WEAPONS.laser.duration; this.laserCd = WEAPONS.laser.cooldown; this.heat += WEAPONS.laser.heat; g.audio.play('laser', { volume: 0.9 }); }
+    if (this.laserT > 0) {
+      this.laserT -= dt;
+      const from = this.muzzle('laser', new THREE.Vector3());
+      const ldir = this.aimPoint.clone().sub(from).normalize();
+      const lr = this.proj.beam(from, ldir, WEAPONS.laser.range, WEAPONS.laser.dps * dt, 'player', 0xff2a1a, 0.7, 0.05);
+      this.proj.beam(from, ldir, WEAPONS.laser.range, 0, 'player', 0xfff0e0, 0.22, 0.05);
+      g.fx.glow.spawn({ pos: lr.end, life: 0.06, size: 9, color: 0xff5030, alpha: 1.6, alphaEnd: 0 });
+      if (Math.random() < 0.5) g.fx.impact(lr.end, ldir.clone().negate(), true, 1.2);
+      g.fx.glow.spawn({ pos: from, life: 0.05, size: 5, color: 0xff5a40, alpha: 1.5, alphaEnd: 0 });
+      g.fx.shake = Math.max(g.fx.shake, 0.18);
+    }
+    this.heat = Math.max(0, this.heat - WEAPONS.heatDissipation * dt * (this.shutdown > 0 ? 2.2 : 1));
+    if (this.heat >= 100 && this.shutdown <= 0) {
+      this.shutdown = WEAPONS.overheatShutdown; this.laserT = 0;
+      g.hud.warn('REACTOR SHUTDOWN — OVERHEAT', WEAPONS.overheatShutdown);
+      g.audio.play('servo', { volume: 1, rate: 0.6 });
+    }
+    if (this.shutdown > 0) this.shutdown -= dt;
+  }
+
+  private land(impact: number) {
+    const g = this.g;
+    const k = Math.min(1.5, impact / 14);
+    g.fx.shake = Math.min(1.5, g.fx.shake + 0.5 * k);
+    g.fx.ring(this.pos, 26 * k, 0.5);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      g.fx.dust.spawn({ pos: this.pos.clone().setY(this.pos.y + 0.5), vel: new THREE.Vector3(Math.cos(a) * 16 * k, 1, Math.sin(a) * 16 * k), life: 2, size: 3, sizeEnd: 10, color: 0x7d6a54, alpha: 0.6, alphaEnd: 0, drag: 2.2, fadeIn: 0.05 });
+    }
+    g.audio.play('step', { volume: 1.2, rate: 0.75 });
+    g.audio.play('explosion', { volume: 0.25 * k, rate: 0.6 });
+  }
+
+  private fireCannon() {
+    const g = this.g, w = WEAPONS.cannon;
+    this.cannonT = 1 / w.rate;
+    const from = this.muzzle('cannon', new THREE.Vector3());
+    this.cannonSide ^= 1;
+    const dir = this.aimPoint.clone().sub(from).normalize();
+    dir.x += (Math.random() - 0.5) * w.spread * 2; dir.y += (Math.random() - 0.5) * w.spread * 2; dir.z += (Math.random() - 0.5) * w.spread * 2;
+    dir.normalize();
+    this.proj.shell(from.clone().addScaledVector(dir, 1.5), dir.clone().multiplyScalar(w.speed), w.damage, 'player');
+    g.fx.muzzle(from.clone().addScaledVector(dir, 1.2), dir, 1.2);
+    g.audio.play('cannon', { volume: 0.55 });
+    g.fx.shake = Math.max(g.fx.shake, this.rig.cockpit ? 0.2 : 0.12);
+    this.rig.fovKick = Math.min(this.rig.fovKick + 0.4, 2);
+    this.heat += w.heat;
+    g.stats.shots++;
+  }
+
+  private fireMissiles() {
+    const g = this.g, w = WEAPONS.missile;
+    this.missileCd = w.cooldown; this.heat += w.heat;
+    const target = this.lockProgress >= 1 ? this.lockTarget ?? undefined : undefined;
+    for (let i = 0; i < w.count; i++) {
+      setTimeout(() => {
+        if (!this.alive) return;
+        const from = this.muzzle(i % 2 ? 'missileL' : 'missileR', new THREE.Vector3());
+        const fwd = this.aimPoint.clone().sub(from).normalize();
+        const dir = fwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.55 + Math.random() * 0.3, (Math.random() - 0.5) * 0.6)).normalize();
+        const aim = this.aimPoint.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6));
+        this.proj.missile(from, dir, w.damage, 'player', target, aim, w.speed, w.turn);
+        g.fx.muzzle(from, dir, 0.8, 0xffe0a0);
+        g.audio.play('missile', { volume: 0.5, minGap: 0.03 });
+        g.stats.shots++;
+      }, i * 70);
+    }
+    g.fx.shake = Math.max(g.fx.shake, 0.3);
+  }
+
+  private updateLock(origin: THREE.Vector3, dir: THREE.Vector3, dt: number) {
+    let best: Damageable | null = null, bestA = THREE.MathUtils.degToRad(9);
+    for (const t of this.g.targets) {
+      if (!t.alive || t.team === 'player') continue;
+      const c = t.center(new THREE.Vector3());
+      const d = c.clone().sub(origin);
+      const dist = d.length();
+      if (dist > 420) continue;
+      const a = d.normalize().angleTo(dir);
+      if (a < bestA) { bestA = a; best = t; }
+    }
+    if (best !== this.lockTarget) { this.lockTarget = best; this.lockProgress = 0; }
+    if (best) {
+      const before = this.lockProgress;
+      this.lockProgress = Math.min(1, this.lockProgress + dt / 0.7);
+      if (before < 1 && this.lockProgress >= 1) this.g.audio.play('ui_beep', { volume: 0.4, rate: 1.6 });
+    }
+  }
+}

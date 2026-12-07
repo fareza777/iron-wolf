@@ -1,0 +1,47 @@
+{
+ "player_mech": "01a24f76-8834-7c3e-8af4-e9211b5bf136",
+ "boss_mech": "01a24f77-b965-7b5d-a0a4-72d6b971e40f",
+ "hover_tank": "01a24f77-da86-76f0-a871-c9340e9ab968",
+ "drone": "01a24f77-dd8a-705f-a0ef-359dd842015f",
+ "ruin_building": "01a24f78-0f18-76a3-90fc-d7fcc615892d",
+ "wrecked_car": "01a24f78-1233-75f6-82fe-49d158e85f33",
+ "container": "01a24f78-15b1-7311-a407-1a3c0e9cba64",
+ "mech_wreck": "01a24f78-1925-791d-be52-92116a492729",
+ "models": {
+  "player_mech": "01a24f77-d7cf-7299-ad2a-8a5bf9d743f6",
+  "boss_mech": "01a24f79-47b0-7c70-8136-83b2bd85610c",
+  "hover_tank_v1_rejected": "01a24f79-43db-7141-b18d-0bec1b18120b",
+  "drone": "01a24f78-da28-7625-96ce-0c760198f706",
+  "ruin_building": "01a24f79-9833-73e0-b774-c9948c36a5d3",
+  "wrecked_car": "01a24f79-7db3-7a04-828a-c66b0f8c5d80",
+  "container": "01a24f79-b379-7135-bc9b-82a3c8993be5",
+  "mech_wreck": "01a24f79-c457-77fb-b1c0-932669967d41"
+ },
+ "rig_player": "01a24f7f-1b53-7049-9a38-2d6ef1695a36",
+ "rig_boss": "01a24f7f-1d76-771e-a4e7-e21d66174f82",
+ "hover_tank_v2": "01a24f7f-1f93-787a-ae17-f8a9ec91aa90",
+ "motion_walk": "01a24f7f-85ac-7720-bdc2-68fec61c8d13",
+ "motion_idle": "01a24f7f-8853-7181-b74c-a1829afd7b94",
+ "motion_run": "01a24f7f-8ae7-72ee-aee5-668e33da9bc4",
+ "motion_death": "01a24f7f-8d8e-7ac6-baa9-7a372ed279cc",
+ "motion_boss_intro": "01a24f7f-9053-7ed8-be40-b1e0b8dacad4",
+ "rigged_player": "01a24f7f-5e17-7acf-aff8-041f03e17e9c",
+ "rigged_boss": "01a24f7f-6d4d-74b4-b47c-2d4e7965a94e",
+ "motions": {
+  "walk": "01a24f7f-9a30-747a-9b05-5df64c823dc6",
+  "idle": "01a24f7f-a2a2-70e8-a580-81bc5ede9c4a",
+  "run": "01a24f7f-a82a-79a3-97f8-4cd70195919e",
+  "death": "01a24f7f-96b1-7761-a75c-77bee36f85e5",
+  "boss_intro": "01a24f7f-b054-7856-a7a1-e1db9e2d1e00"
+ },
+ "retarget": {
+  "player_walk": "01a24f80-41ab-728f-8e1d-61c7fba29a5a",
+  "player_idle": "01a24f80-438d-71d3-8c4b-179f17960158",
+  "player_run": "01a24f80-4579-7035-a054-7330a1e64c1d",
+  "player_death": "01a24f80-4931-759a-b3c8-b7e326f7025c",
+  "boss_walk": "01a24f80-4c15-7103-ab48-1cdd934a37ab",
+  "boss_idle": "01a24f80-4e79-754a-9b1e-447a9cd95dca",
+  "boss_death": "01a24f80-509c-76c0-a624-2339150f4aca",
+  "boss_intro": "01a24f80-52e8-7990-967d-e9411a8fbc16"
+ }
+}
