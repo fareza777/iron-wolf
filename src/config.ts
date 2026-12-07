@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const SUN_AZIMUTH = Math.atan2(0.612, 0.79);
-const SUN_ELEVATION = THREE.MathUtils.degToRad(18);
+const SUN_ELEVATION = THREE.MathUtils.degToRad(14);
 export const SUN_DIR = new THREE.Vector3(
   Math.cos(SUN_ELEVATION) * Math.cos(SUN_AZIMUTH),
   Math.sin(SUN_ELEVATION),
@@ -11,7 +11,7 @@ export const SUN_DIR = new THREE.Vector3(
 export const WORLD = {
   size: 850,
   playRadius: 330,
-  fogColor: new THREE.Color(0x8a7c70),
+  fogColor: new THREE.Color(0x7c6f66),
   fogDensity: 0.0016,
 };
 

@@ -124,9 +124,9 @@ export class MechRig {
     const wb = this.walkBlend;
     const ab = this.airBlend;
     const strideAmp = 0.55 + speedFrac * 0.55;
-    const stompBob = Math.abs(Math.sin(this.phase)) * this.height * 0.028 * wb * strideAmp;
+    const stompBob = Math.abs(Math.sin(this.phase)) * this.height * 0.034 * wb * strideAmp;
     const idleBob = Math.sin(this.idleT * 2.2) * this.height * 0.005 * (1 - wb);
-    const squat = this.height * (0.025 + this.landSquash * 0.045);
+    const squat = this.height * (0.045 + this.landSquash * 0.05);
     this.tilt.position.y = this.baseY + stompBob + idleBob - squat;
     const lateralSway = Math.cos(this.phase) * 0.032 * wb;
     const forwardLean = (0.04 + speedFrac * 0.08) * wb + ab * 0.12;
@@ -139,8 +139,8 @@ export class MechRig {
       const calf = this.bone(`${side}_Calf`);
       const foot = this.bone(`${side}_Foot`);
       // Combat stance knee bend (always slightly crouched, heavy and stable)
-      let thighPitch = -0.18 - this.landSquash * 0.18;
-      let calfPitch = 0.34 + this.landSquash * 0.36;
+      let thighPitch = -0.26 - this.landSquash * 0.2;
+      let calfPitch = 0.5 + this.landSquash * 0.4;
       // Walk cycle: swing forward on lift (s > 0), drive back on push (s < 0)
       if (wb > 0.001) {
         const lift = Math.max(0, s);

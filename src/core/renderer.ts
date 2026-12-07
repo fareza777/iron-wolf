@@ -3,6 +3,8 @@ import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
   VignetteEffect, ChromaticAberrationEffect, DepthOfFieldEffect,
 } from 'postprocessing';
+import { GradeEffect } from './grade';
+import { N8AOPostPass } from 'n8ao';
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
@@ -29,6 +31,11 @@ export class Renderer {
     // Hardware WebGL2 MSAA on HalfFloat buffer: crisp edges, HDR bloom, zero SMAA pass overhead
     this.composer = new EffectComposer(this.gl, { frameBufferType: THREE.HalfFloatType, multisampling: 4 });
     this.composer.addPass(new RenderPass(scene, this.camera));
+    if (!new URLSearchParams(location.search).has('noao')) {
+      const ao = new N8AOPostPass(scene, this.camera, innerWidth, innerHeight);
+      Object.assign(ao.configuration, { aoRadius: 4, distanceFalloff: 1.5, intensity: 2.2, gammaCorrection: false, halfRes: true, aoSamples: 8, denoiseSamples: 4, denoiseRadius: 6, color: new THREE.Color(0x0c0907) });
+      this.composer.addPass(ao);
+    }
 
     this.dof = new DepthOfFieldEffect(this.camera, { focusDistance: 30, focusRange: 30, bokehScale: 2.2, resolutionScale: 0.5 });
     this.dofPass = new EffectPass(this.camera, this.dof);
@@ -36,11 +43,11 @@ export class Renderer {
     this.composer.addPass(this.dofPass);
 
     // Tight selective bloom: only true HDR emissives (> 1.0) bloom (muzzles, lasers, visors, explosions)
-    this.bloom = new BloomEffect({ intensity: 0.85, luminanceThreshold: 1.02, luminanceSmoothing: 0.22, mipmapBlur: true, radius: 0.62 });
+    this.bloom = new BloomEffect({ intensity: 1.0, luminanceThreshold: 0.98, luminanceSmoothing: 0.22, mipmapBlur: true, radius: 0.62 });
     this.chroma = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0, 0), radialModulation: true, modulationOffset: 0.4 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     const vignette = new VignetteEffect({ offset: 0.34, darkness: 0.52 });
-    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.chroma, tone, vignette));
+    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.chroma, tone, new GradeEffect(), vignette));
 
     this.resize();
     addEventListener('resize', () => this.resize());

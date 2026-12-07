@@ -30,7 +30,7 @@ export function roadMask(x: number, z: number) {
 
 export function heightAt(x: number, z: number) {
   const r = Math.hypot(x, z);
-  let h = (fbm(x * 0.006, z * 0.006, 4) - 0.5) * 11 + (fbm(x * 0.03 + 7, z * 0.03, 3) - 0.5) * 1.6;
+  let h = (fbm(x * 0.006, z * 0.006, 4) - 0.5) * 11 + (fbm(x * 0.03 + 7, z * 0.03, 3) - 0.5) * 1.6 + (fbm(x * 0.09 + 3, z * 0.09, 2) - 0.5) * 0.6;
   const rim = THREE.MathUtils.smoothstep(r, WORLD.playRadius - 30, WORLD.playRadius + 150);
   h += rim * (38 + fbm(x * 0.01 + 3, z * 0.01, 4) * 72);
   // Keep main highway and Boss Plaza smoothly graded for clean tactical combat
@@ -103,6 +103,8 @@ export function createTerrain(assets: Assets) {
         vec3 tCol = cR * tW.x + cM * tW.y + cA * tW.z;
         tCol *= mix(0.86, 1.14, dot(macro, vec3(0.33)) * 1.4);
         tCol *= mix(0.85, 1.06, tNoise(vTWorld.xz * 0.025));
+        float slope = 1.0 - clamp(normalize(vNormal).y, 0.0, 1.0);
+        tCol *= mix(1.0, 0.62, smoothstep(0.08, 0.35, slope));
         diffuseColor.rgb *= tCol;`)
       .replace('#include <roughnessmap_fragment>', `
         vec3 aR = texture2D(tRockArm, uvR).rgb, aM = texture2D(tMudArm, uvM).rgb, aA = texture2D(tAspArm, uvA).rgb;

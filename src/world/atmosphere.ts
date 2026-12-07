@@ -71,18 +71,18 @@ export function createSky(tex: THREE.Texture) {
 }
 
 export function createLights(scene: THREE.Scene) {
-  const hemi = new THREE.HemisphereLight(0x8fa9cc, 0x3a2c22, 0.48);
+  const hemi = new THREE.HemisphereLight(0x7f9bc4, 0x2c2018, 0.42);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffc288, 4.4);
+  const sun = new THREE.DirectionalLight(0xffb06a, 5.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.mapSize.set(2048, 2048);
   const s = 68;
   Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 10, far: 520 });
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.55;
   scene.add(sun, sun.target);
   return { sun, hemi, follow(p: THREE.Vector3) {
-    const texel = (2 * s) / 1024;
+    const texel = (2 * s) / 2048;
     const fx = Math.round(p.x / texel) * texel, fz = Math.round(p.z / texel) * texel;
     sun.target.position.set(fx, 0, fz);
     sun.position.set(fx, 0, fz).addScaledVector(SUN_DIR, 260);

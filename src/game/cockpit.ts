@@ -15,7 +15,7 @@ export class Cockpit3D {
     const metal = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.55, metalness: 0.78 });
     const trim = new THREE.MeshStandardMaterial({ color: 0x33373d, roughness: 0.45, metalness: 0.85 });
     const amber = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb547).multiplyScalar(1.6), toneMapped: false });
-    const cyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x55d8ff).multiplyScalar(1.4), toneMapped: false });
+    const cyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x55d8ff).multiplyScalar(0.9), toneMapped: false });
     this.heatGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff8830).multiplyScalar(1.2), toneMapped: false });
     this.alertGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x223322), toneMapped: false });
 
@@ -26,27 +26,25 @@ export class Cockpit3D {
     };
 
     // Lower armored dashboard console hood
-    box(1.45, 0.24, 0.55, metal, 0, -0.44, -0.82, 0.22, 0, 0);
-    box(1.15, 0.04, 0.12, trim, 0, -0.31, -0.75, 0.22, 0, 0);
+    box(1.5, 0.16, 0.5, metal, 0, -0.56, -0.86, 0.3, 0, 0);
+    box(1.2, 0.03, 0.1, trim, 0, -0.47, -0.8, 0.3, 0, 0);
     // Left & right angled canopy armor pillars (classic MechWarrior octagonal glass framing)
-    box(0.065, 1.05, 0.14, metal, -0.68, 0.06, -0.78, 0, 0.28, -0.22);
-    box(0.065, 1.05, 0.14, metal, 0.68, 0.06, -0.78, 0, -0.28, 0.22);
+    box(0.035, 1.1, 0.08, metal, -0.86, 0.02, -0.82, 0, 0.3, -0.16);
+    box(0.035, 1.1, 0.08, metal, 0.86, 0.02, -0.82, 0, -0.3, 0.16);
     // Outer wing struts
-    box(0.08, 0.95, 0.18, trim, -0.92, -0.02, -0.65, 0, 0.52, -0.14);
-    box(0.08, 0.95, 0.18, trim, 0.92, -0.02, -0.65, 0, -0.52, 0.14);
+
     // Upper canopy header brow
-    box(1.55, 0.14, 0.26, metal, 0, 0.52, -0.76, -0.18, 0, 0);
-    box(0.6, 0.03, 0.08, trim, 0, 0.44, -0.72, -0.18, 0, 0);
+    box(1.8, 0.06, 0.18, metal, 0, 0.58, -0.8, -0.2, 0, 0);
 
     // Glowing holographic MFD instrument bezels on lower console
-    box(0.26, 0.11, 0.02, trim, -0.34, -0.34, -0.71, -0.32, 0.18, 0);
-    box(0.22, 0.075, 0.022, cyan, -0.34, -0.34, -0.708, -0.32, 0.18, 0);
-    box(0.26, 0.11, 0.02, trim, 0.34, -0.34, -0.71, -0.32, -0.18, 0);
-    box(0.22, 0.075, 0.022, this.heatGlow, 0.34, -0.34, -0.708, -0.32, -0.18, 0);
+    box(0.16, 0.06, 0.012, trim, -0.44, -0.5, -0.78, -0.5, 0.22, 0);
+    box(0.13, 0.04, 0.014, cyan, -0.44, -0.5, -0.776, -0.5, 0.22, 0);
+    box(0.16, 0.06, 0.012, trim, 0.44, -0.5, -0.78, -0.5, -0.22, 0);
+    box(0.13, 0.04, 0.014, this.heatGlow, 0.44, -0.5, -0.776, -0.5, -0.22, 0);
     // Center strip indicators & overhead status LEDs
-    box(0.32, 0.014, 0.015, amber, 0, -0.32, -0.69, 0, 0, 0);
-    box(0.06, 0.014, 0.015, this.alertGlow, -0.18, 0.43, -0.68, 0, 0, 0);
-    box(0.06, 0.014, 0.015, this.alertGlow, 0.18, 0.43, -0.68, 0, 0, 0);
+    box(0.22, 0.008, 0.01, amber, 0, -0.475, -0.76, 0, 0, 0);
+    box(0.04, 0.01, 0.01, this.alertGlow, -0.24, 0.53, -0.76, 0, 0, 0);
+    box(0.04, 0.01, 0.01, this.alertGlow, 0.24, 0.53, -0.76, 0, 0, 0);
 
     // Subtle interior cockpit fill light so struts read as dark machined steel
     const light = new THREE.PointLight(0xffb060, 0.45, 2.2);
