@@ -27,8 +27,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font
 #cinebars .bar { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .9s cubic-bezier(.6,0,.2,1); z-index: 5; }
 #cinebars .bar.top { top: 0; } #cinebars .bar.bottom { bottom: 0; }
 #hud.cinematic #cinebars .bar { height: 11vh; }
-#hud.cinematic #crosshair, #hud.cinematic #status, #hud.cinematic #weapons, #hud.cinematic #objective, #hud.cinematic #compass, #hud.cinematic #boss { opacity: 0; }
-#crosshair, #status, #weapons, #objective, #compass, #boss { transition: opacity .6s; }
+#hud.cinematic #crosshair, #hud.cinematic #status, #hud.cinematic #weapons, #hud.cinematic #objective, #hud.cinematic #compass, #hud.cinematic #boss, #hud.cinematic #radar, #hud.cinematic #lock { opacity: 0; }
+#crosshair, #status, #weapons, #objective, #compass, #boss, #radar, #lock { transition: opacity .5s; }
 #crosshair { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; }
 .ch-ring { position: absolute; inset: 0; border: 2px solid var(--amber-dim); border-radius: 50%; }
 .ch-ring::before, .ch-ring::after { content: ''; position: absolute; background: var(--amber); }
@@ -40,8 +40,18 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font
   linear-gradient(-45deg, transparent 46%, #fff 46%, #fff 54%, transparent 54%) center/22px 22px no-repeat; }
 #hitmarker.on { opacity: 1; transition: none; }
 #hitmarker.kill { filter: drop-shadow(0 0 4px var(--red)) sepia(1) saturate(8) hue-rotate(-30deg); }
-#lock { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border: 2px solid var(--red); transform: rotate(45deg); box-shadow: 0 0 10px rgba(255,65,48,.6); }
-#lock.locked { border-width: 3px; animation: lockpulse .35s infinite alternate; }
+#dmg-dir { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 4px solid transparent; border-top-color: rgba(255, 50, 35, 0.9); opacity: 0; pointer-events: none; transition: opacity .15s; }
+#lock { position: absolute; width: 0; height: 0; pointer-events: none; }
+#lock-box { position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; border: 2px solid var(--red); transform: rotate(45deg); box-shadow: 0 0 10px rgba(255,65,48,.55); }
+#lock.locked #lock-box { border-width: 3px; animation: lockpulse .35s infinite alternate; }
+#lock-info { position: absolute; left: 40px; top: -24px; min-width: 120px; font-size: 13px; letter-spacing: .12em; text-shadow: 0 1px 4px #000; }
+#lock-name { color: #ffd7d0; font-weight: 700; display: block; white-space: nowrap; }
+#lock-dist { color: var(--amber); font-size: 11px; display: block; }
+.lock-bar { margin-top: 3px; width: 100px; height: 5px; background: rgba(0,0,0,.6); border: 1px solid rgba(255,65,48,.45); }
+#lock-hp { height: 100%; width: 100%; background: var(--red); }
+#radar { position: absolute; top: 3.5vh; right: 2.5vw; width: 152px; height: 152px; border-radius: 50%; background: radial-gradient(circle, rgba(16,22,20,.78), rgba(8,10,12,.9)); border: 2px solid var(--amber-dim); box-shadow: 0 0 20px rgba(0,0,0,.6); }
+#skip-hint { position: absolute; bottom: 3.5vh; right: 3vw; font-size: 14px; letter-spacing: .28em; color: rgba(255,255,255,.7); z-index: 7; }
+#skip-hint b { color: var(--amber); }
 @keyframes lockpulse { to { transform: rotate(45deg) scale(.82); } }
 #objective { position: absolute; top: 4vh; left: 3vw; border-left: 3px solid var(--amber); padding: 4px 14px; background: linear-gradient(90deg, rgba(0,0,0,.55), transparent); }
 .obj-label { font-size: 13px; letter-spacing: .35em; color: var(--amber); }
@@ -75,14 +85,9 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font
 .kf b { color: var(--red); margin-left: 10px; }
 @keyframes kf { 0% { opacity: 0; transform: translateX(40px); } 10%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 #damage-vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(160,10,0,.65) 100%); transition: opacity .25s; }
-#cockpit { position: absolute; inset: 0; background:
-  linear-gradient(180deg, rgba(10,10,10,.92) 0%, rgba(10,10,10,.92) 7%, transparent 7.2%),
-  linear-gradient(0deg, rgba(14,14,14,.96) 0%, rgba(20,20,20,.96) 16%, transparent 16.3%),
-  linear-gradient(100deg, rgba(12,12,12,.95) 0%, rgba(12,12,12,.95) 6%, transparent 6.2%),
-  linear-gradient(-100deg, rgba(12,12,12,.95) 0%, rgba(12,12,12,.95) 6%, transparent 6.2%);
-  box-shadow: inset 0 0 160px rgba(0,0,0,.9); }
-#cockpit::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255,181,71,.025) 0 2px, transparent 2px 4px); }
-#titlecard { position: absolute; left: 6vw; bottom: 18vh; z-index: 6; }
+#cockpit { position: absolute; inset: 0; box-shadow: inset 0 0 110px rgba(0,0,0,.55); }
+#cockpit::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(127,227,255,.018) 0 2px, transparent 2px 4px); }
+#titlecard { position: absolute; left: 6vw; bottom: 26vh; z-index: 6; }
 #tc-small { font-size: 18px; letter-spacing: .5em; color: var(--amber); }
 #tc-big { font-family: 'Teko', sans-serif; font-size: 92px; line-height: .9; letter-spacing: .08em; text-shadow: 0 0 30px rgba(0,0,0,.8); }
 #titlecard.show { animation: tcin 4.5s forwards; }

@@ -40,11 +40,12 @@ export class Player implements Damageable {
   readonly aimPoint = new THREE.Vector3();
   private engine?: { set: (v: number, r?: number) => void; stop: () => void };
   private jet?: { set: (v: number, r?: number) => void; stop: () => void };
-  onDamaged?: (amount: number) => void;
+  onDamaged?: (amount: number, relAngle?: number) => void;
   onDeath?: () => void;
+  private steamT = 0;
 
   constructor(private g: Game, private proj: Projectiles) {
-    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height);
+    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height, { friendly: true, visorColor: 0x6ee8ff });
     g.scene.add(this.body.root);
     this.rig = new CameraRig(g.renderer.camera);
     this.rig.blocked = (p) => g.level.inside(p);
@@ -74,11 +75,19 @@ export class Player implements Damageable {
     this.armor -= amount;
     this.g.stats.damageTaken += amount;
     this.body.flash(Math.min(0.6, amount / 60));
-    this.g.fx.shake = Math.min(1.2, this.g.fx.shake + amount / 120);
-    this.g.renderer.pulseChroma(amount / 80);
-    this.g.audio.play('hit_metal', { pos: at, volume: 0.8, rate: 0.7, minGap: 0.05 });
-    this.onDamaged?.(amount);
+    this.g.fx.shake = Math.min(1.0, this.g.fx.shake + amount / 140);
+    this.g.renderer.pulseChroma(amount / 90);
+    this.g.audio.play('hit_metal', { pos: at, volume: 0.75, rate: 0.7, minGap: 0.05 });
+    // Angle relative to player's current torso aim (0 = straight ahead, +PI/2 = right, -PI/2 = left)
+    const hitYaw = Math.atan2(at.x - this.pos.x, at.z - this.pos.z);
+    const rel = wrap(this.rig.yaw - hitYaw);
+    this.onDamaged?.(amount, rel);
     if (this.armor <= 0) { this.armor = 0; this.die(); }
+  }
+
+  heal(amount: number) {
+    if (!this.alive) return;
+    this.armor = Math.min(PLAYER.armor, this.armor + amount);
   }
 
   private die() {
@@ -109,10 +118,10 @@ export class Player implements Damageable {
 
   muzzle(name: 'cannon' | 'laser' | 'missileL' | 'missileR', out = new THREE.Vector3()) {
     const b = this.body;
-    if (name === 'cannon') return b.boneWorld('R_Hand', out);
-    if (name === 'laser') return b.boneWorld('L_Hand', out);
+    if (name === 'cannon') return b.weaponTip('R', out);
+    if (name === 'laser') return b.weaponTip('L', out);
     b.boneWorld(name === 'missileL' ? 'L_Clavicle' : 'R_Clavicle', out);
-    return out.setY(out.y + b.height * 0.1);
+    return out.setY(out.y + b.height * 0.14);
   }
 
   update(dt: number) {
@@ -184,7 +193,8 @@ export class Player implements Damageable {
     this.body.setLocomotion(this.grounded ? speed : 0, PLAYER.walkSpeed, PLAYER.runSpeed, dt);
     this.syncBody();
     this.body.setMotion(this.vel, this.grounded);
-    this.body.rig.aimPoint = this.controllable ? this.aimPoint : null;
+    this.body.setJetting(jetting);
+    this.body.rig.aimPitch = this.controllable ? rig.pitch : 0;
     this.body.update(dt);
     this.engine?.set(0.14 + speed / PLAYER.runSpeed * 0.16, 0.85 + speed / PLAYER.runSpeed * 0.35);
 
@@ -209,9 +219,18 @@ export class Player implements Damageable {
       g.fx.glow.spawn({ pos: lr.end, life: 0.06, size: 9, color: 0xff5030, alpha: 1.6, alphaEnd: 0 });
       if (Math.random() < 0.5) g.fx.impact(lr.end, ldir.clone().negate(), true, 1.2);
       g.fx.glow.spawn({ pos: from, life: 0.05, size: 5, color: 0xff5a40, alpha: 1.5, alphaEnd: 0 });
-      g.fx.shake = Math.max(g.fx.shake, 0.18);
+      this.body.rig.kick(1, 0.35);
+      g.fx.shake = Math.max(g.fx.shake, 0.14);
     }
     this.heat = Math.max(0, this.heat - WEAPONS.heatDissipation * dt * (this.shutdown > 0 ? 2.2 : 1));
+    if (this.heat > 65 && this.alive) {
+      this.steamT -= dt;
+      if (this.steamT <= 0) {
+        this.steamT = this.heat > 85 ? 0.08 : 0.18;
+        const p = this.body.boneWorld('Spine02', new THREE.Vector3()); p.y += 1.2;
+        g.fx.steamVent(p);
+      }
+    }
     if (this.heat >= 100 && this.shutdown <= 0) {
       this.shutdown = WEAPONS.overheatShutdown; this.laserT = 0;
       g.hud.warn('REACTOR SHUTDOWN — OVERHEAT', WEAPONS.overheatShutdown);
@@ -223,6 +242,7 @@ export class Player implements Damageable {
   private land(impact: number) {
     const g = this.g;
     const k = Math.min(1.5, impact / 14);
+    this.body.rig.squash(k);
     g.fx.shake = Math.min(1.5, g.fx.shake + 0.5 * k);
     g.fx.ring(this.pos, 26 * k, 0.5);
     for (let i = 0; i < 20; i++) {

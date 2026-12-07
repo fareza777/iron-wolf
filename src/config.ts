@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 
-// Sun direction derived from the HDRI's brightest pixel azimuth, raised for readable gameplay shadows.
 const SUN_AZIMUTH = Math.atan2(0.612, 0.79);
-const SUN_ELEVATION = THREE.MathUtils.degToRad(16);
+const SUN_ELEVATION = THREE.MathUtils.degToRad(18);
 export const SUN_DIR = new THREE.Vector3(
   Math.cos(SUN_ELEVATION) * Math.cos(SUN_AZIMUTH),
   Math.sin(SUN_ELEVATION),
@@ -10,29 +9,29 @@ export const SUN_DIR = new THREE.Vector3(
 ).normalize();
 
 export const WORLD = {
-  size: 900,
+  size: 850,
   playRadius: 330,
-  fogColor: new THREE.Color(0x7d7268),
-  fogDensity: 0.0021,
+  fogColor: new THREE.Color(0x8a7c70),
+  fogDensity: 0.0016,
 };
 
 export const PLAYER = {
   height: 11,
-  walkSpeed: 7.5,
-  runSpeed: 14,
-  accel: 9,
-  legTurnRate: 2.8,
-  maxTorsoTwist: THREE.MathUtils.degToRad(110),
-  armor: 2200,
+  walkSpeed: 9,
+  runSpeed: 16.5,
+  accel: 12,
+  legTurnRate: 3.2,
+  maxTorsoTwist: THREE.MathUtils.degToRad(105),
+  armor: 2000,
   jetFuel: 100,
-  jetForce: 26,
+  jetForce: 28,
   gravity: 22,
 };
 
 export const WEAPONS = {
-  cannon: { rate: 7, damage: 18, speed: 260, heat: 1.6, spread: 0.006 },
-  missile: { count: 10, damage: 55, cooldown: 7, heat: 18, speed: 70, turn: 3.2 },
-  laser: { duration: 1.1, dps: 260, cooldown: 4, heat: 26, range: 420 },
-  heatDissipation: 14,
-  overheatShutdown: 3.2,
+  cannon: { rate: 7.5, damage: 22, speed: 300, heat: 1.4, spread: 0.0045 },
+  missile: { count: 10, damage: 65, cooldown: 6.5, heat: 16, speed: 78, turn: 3.8 },
+  laser: { duration: 1.0, dps: 300, cooldown: 3.8, heat: 24, range: 440 },
+  heatDissipation: 16,
+  overheatShutdown: 2.8,
 };

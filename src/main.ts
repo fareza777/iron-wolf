@@ -8,15 +8,16 @@ import { createTerrain, heightAt } from './world/terrain';
 import { Level } from './world/level';
 import { createScatter } from './world/scatter';
 import { Effects } from './vfx/effects';
-import { Hud } from './ui/hud';
+import { Hud, type RadarBlip, type LockInfo } from './ui/hud';
 import { Projectiles } from './game/projectiles';
 import { Player } from './game/player';
 import { Mission } from './game/mission';
+import { Cockpit3D } from './game/cockpit';
 import type { Game } from './game/context';
 import { WORLD, PLAYER } from './config';
 import { crazy } from './platform';
 import { Autopilot } from './game/autopilot';
-import { Drone, HoverTank, WalkerMech } from './game/enemies';
+import { Drone, Enemy, HoverTank, WalkerMech } from './game/enemies';
 import { tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -28,6 +29,8 @@ async function boot() {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(WORLD.fogColor, WORLD.fogDensity);
   const renderer = new Renderer(canvas, scene);
+  scene.add(renderer.camera);
+  const cockpit3D = new Cockpit3D(renderer.camera);
   const input = new Input(canvas);
   const audio = new Audio();
   const assets = new Assets();
@@ -68,24 +71,24 @@ async function boot() {
   g.targets.push(player);
   proj.onPlayerHit = (kill) => { hud.hitmarker(kill); audio.play('hit_metal', { volume: 0.25, rate: 1.6, minGap: 0.06 }); };
   g.onKill = (name, boss) => { hud.killFeed(name); audio.play('ui_beep', { volume: 0.5, rate: 0.8 }); g.hitstop = boss ? 0 : 0.06; fx.shake = Math.min(1.2, fx.shake + 0.25); };
-  player.onDamaged = (a) => hud.damage(a);
+  player.onDamaged = (a, rel) => hud.damage(a, rel);
   const mission = new Mission(g, player, proj);
 
-  // Title backdrop: slow orbit around the parked mech
-  player.spawn(4, 300, Math.PI);
+  // Title backdrop: hero stands on the right half looking north down the burning ruined boulevard
+  player.spawn(0, 290, Math.PI);
   let titleT = 0;
   player.rig.cinematic = (cam, dt) => {
     titleT += dt;
-    const p = player.pos, a = 0.6 + titleT * 0.04;
-    cam.position.set(p.x + Math.sin(a) * 26, p.y + 7, p.z + Math.cos(a) * 26);
-    cam.lookAt(p.x - 6, p.y + 8, p.z);
-    cam.fov = 40; cam.updateProjectionMatrix();
+    const p = player.pos, a = 0.42 + Math.sin(titleT * 0.14) * 0.18;
+    cam.position.set(p.x + Math.sin(a) * 23, p.y + 5.8, p.z + Math.cos(a) * 23);
+    cam.lookAt(p.x - 5.2, p.y + 6.4, p.z - 8);
+    cam.fov = 38; cam.updateProjectionMatrix();
   };
   // warm up shaders for every enemy type so first spawns don't hitch
-  const warm = [new Drone(g, proj, player, new THREE.Vector3(4, heightAt(4, 290) + 8, 290)), new HoverTank(g, proj, player, new THREE.Vector3(-6, 0, 290)), new WalkerMech(g, proj, player, new THREE.Vector3(10, 0, 285), false), new WalkerMech(g, proj, player, new THREE.Vector3(-12, 0, 280), true)];
+  const warm = [new Drone(g, proj, player, new THREE.Vector3(4, heightAt(4, 280) + 8, 280)), new HoverTank(g, proj, player, new THREE.Vector3(-6, 0, 280)), new WalkerMech(g, proj, player, new THREE.Vector3(10, 0, 275), false), new WalkerMech(g, proj, player, new THREE.Vector3(-12, 0, 270), true)];
   renderer.gl.compile(scene, renderer.camera);
   renderer.render(0.016);
-  fx.explosion(new THREE.Vector3(0, heightAt(0, 300) + 2, 300), 0.5); fx.update(0.016, renderer.camera.position);
+  fx.explosion(new THREE.Vector3(0, heightAt(0, 285) + 2, 285), 0.5); fx.update(0.016, renderer.camera.position);
   renderer.render(0.016);
   for (const e of warm) e.dispose();
   renderer.render(0.016);
@@ -153,17 +156,36 @@ async function boot() {
     proj.update(dt);
     player.rig.update(rawDt, player.pos, player.body.height, fx.shake, false, player.body.boneWorld('Head', new THREE.Vector3()).add(new THREE.Vector3(0, 0.6, 0)));
     embers.pos.copy(player.pos);
-    scatter.update(performance.now() / 1000);
+    const nowSec = performance.now() / 1000;
+    scatter.update(nowSec);
+    level.update(nowSec, playing ? hud.getWaypoint() : null);
     fx.update(dt, renderer.camera.position);
     lights.follow(player.pos);
     audio.setListener(renderer.camera.position);
-    if (playing) hud.update(rawDt, {
-      armor: player.armor / PLAYER.armor, heat: player.heat, fuel: player.fuel / PLAYER.jetFuel,
-      missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd), shutdown: player.shutdown > 0,
-      yaw: player.rig.yaw, camera: renderer.camera, playerPos: player.pos,
-      lockPos: player.lockTarget ? player.lockTarget.center(new THREE.Vector3()) : null, lockDone: player.lockProgress >= 1,
-    });
-    player.body.setVisible(!(player.rig.cockpit && !player.rig.cinematic));
+    const inCockpit = player.rig.cockpit && !player.rig.cinematic;
+    cockpit3D.setVisible(inCockpit);
+    cockpit3D.update(rawDt, input.mouseDX, Math.hypot(player.vel.x, player.vel.z), player.heat / 100, player.armor / PLAYER.armor < 0.25);
+    if (playing) {
+      const blips: RadarBlip[] = [];
+      for (const e of mission.enemies) {
+        if (!e.alive) continue;
+        const kind = e instanceof Drone ? 'drone' : e instanceof HoverTank ? 'tank' : (e instanceof WalkerMech && e.boss) ? 'boss' : 'scout';
+        blips.push({ x: e.pos.x, z: e.pos.z, kind });
+      }
+      for (const r of mission.repairs) blips.push({ x: r.pos.x, z: r.pos.z, kind: 'repair' });
+      let lock: LockInfo | null = null;
+      if (player.lockTarget && player.lockTarget.alive) {
+        const lt = player.lockTarget as Enemy;
+        const lp = lt.center(new THREE.Vector3());
+        lock = { pos: lp, done: player.lockProgress >= 1, name: lt.label ?? 'TARGET', hpFrac: lt.maxHp ? lt.hp / lt.maxHp : 1, dist: lp.distanceTo(player.pos) };
+      }
+      hud.update(rawDt, {
+        armor: player.armor / PLAYER.armor, heat: player.heat, fuel: player.fuel / PLAYER.jetFuel,
+        missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd), shutdown: player.shutdown > 0,
+        yaw: player.rig.yaw, legYaw: player.legYaw, camera: renderer.camera, playerPos: player.pos, lock, blips,
+      });
+    }
+    player.body.setVisible(!inCockpit);
     renderer.render(rawDt);
     input.endFrame();
   };

@@ -12,7 +12,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-function staticModel(g: Game, name: ModelName, size: number) {
+function staticModel(g: Game, name: ModelName, size: number, yawOffset = 0) {
   const src = g.assets.get(name)!.scene;
   const o = src.clone(true);
   const box = new THREE.Box3().setFromObject(o);
@@ -23,9 +23,10 @@ function staticModel(g: Game, name: ModelName, size: number) {
   const mats: THREE.MeshStandardMaterial[] = [];
   o.traverse((m) => {
     const mesh = m as THREE.Mesh;
-    if (mesh.isMesh) { const mat = (mesh.material as THREE.MeshStandardMaterial).clone(); mat.emissive = new THREE.Color(0); mat.metalness = 0.35; mat.envMapIntensity = 0.7; repairTripoTexture(mat); mesh.material = mat; mats.push(mat); mesh.castShadow = true; }
+    if (mesh.isMesh) { const mat = (mesh.material as THREE.MeshStandardMaterial).clone(); mat.emissive = new THREE.Color(0); mat.metalness = 0.35; mat.envMapIntensity = 0.8; repairTripoTexture(mat); mesh.material = mat; mats.push(mat); mesh.castShadow = true; }
   });
-  const root = new THREE.Group(); root.add(o);
+  const holder = new THREE.Group(); holder.add(o); holder.rotation.y = yawOffset;
+  const root = new THREE.Group(); root.add(holder);
   return { root, mats, height: sz.y * s };
 }
 
@@ -89,7 +90,7 @@ export class Drone extends Enemy {
   private loop?: { set: (v: number, r?: number) => void; stop: () => void };
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
     super(g, proj, player, 70);
-    const m = staticModel(g, 'drone', 5.5); this.root = m.root; this.mats = m.mats;
+    const m = staticModel(g, 'drone', 5.5, -Math.PI / 2); this.root = m.root; this.mats = m.mats;
     this.pos.copy(at); g.scene.add(this.root);
     this.loop = g.audio.loop('drone_loop', 0);
   }
@@ -158,7 +159,7 @@ export class HoverTank extends Enemy {
   private height: number;
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
     super(g, proj, player, 300);
-    const m = staticModel(g, 'hover_tank', 10); this.root = m.root; this.mats = m.mats; this.height = m.height;
+    const m = staticModel(g, 'hover_tank', 10, Math.PI / 2); this.root = m.root; this.mats = m.mats; this.height = m.height;
     this.pos.copy(at); g.scene.add(this.root);
     this.chargeLine = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 4, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5),
       new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -305,24 +306,26 @@ export class WalkerMech extends Enemy {
     this.body.setLocomotion(sp, this.walk, this.run, dt);
     this.sync();
     this.body.setMotion(this.vel, true);
-    this.body.rig.aimPoint = this.player.center(new THREE.Vector3());
+    const pCenter = this.player.center(new THREE.Vector3());
+    this.body.rig.aimPitch = Math.atan2(pCenter.y - (this.pos.y + this.body.height * 0.72), Math.max(10, dist));
     this.body.update(dt);
     if (!this.player.alive) return;
 
     this.damageFx(dt, this.center(new THREE.Vector3()).setY(this.pos.y + this.body.height * 0.75));
-    const aim = this.player.center(new THREE.Vector3());
+    const aim = pCenter;
     // gatling / MG bursts
     this.fireT -= dt;
-    if (this.fireT <= 0 && this.burst <= 0 && dist < 230) { this.burst = this.boss ? 18 : 8; this.burstT = 0; this.fireT = this.boss ? rnd(2.5, 3.5) : rnd(2.5, 4); }
+    if (this.fireT <= 0 && this.burst <= 0 && dist < 230) { this.burst = this.boss ? 14 : 6; this.burstT = 0; this.fireT = this.boss ? rnd(2.8, 3.8) : rnd(2.8, 4.2); }
     if (this.burst > 0) {
       this.burstT -= dt;
       if (this.burstT <= 0) {
-        this.burstT = this.boss ? 0.07 : 0.11; this.burst--;
-        const from = this.body.boneWorld('R_Hand', new THREE.Vector3());
-        const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.4)).add(new THREE.Vector3(rnd(-2.5, 2.5), rnd(-2, 2), rnd(-2.5, 2.5))).sub(from).normalize();
-        this.proj.shell(from, dir.clone().multiplyScalar(150), this.boss ? 9 : 7, 'enemy', 0xff5a30, 0.45);
-        this.g.fx.muzzle(from, dir, this.boss ? 1.3 : 0.9, 0xff8040);
-        this.g.audio.play('cannon', { pos: from, volume: this.boss ? 0.6 : 0.35, rate: this.boss ? 1.1 : 1.4, range: 150, minGap: 0.05 });
+        this.burstT = this.boss ? 0.08 : 0.12; this.burst--;
+        const from = this.body.weaponTip('R', new THREE.Vector3());
+        const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.35)).add(new THREE.Vector3(rnd(-2.5, 2.5), rnd(-2, 2), rnd(-2.5, 2.5))).sub(from).normalize();
+        this.proj.shell(from, dir.clone().multiplyScalar(150), this.boss ? 8 : 6, 'enemy', 0xff5a30, 0.45);
+        this.g.fx.muzzle(from, dir, this.boss ? 1.2 : 0.85, 0xff8040);
+        this.body.rig.kick(0, 0.5);
+        this.g.audio.play('cannon', { pos: from, volume: this.boss ? 0.55 : 0.35, rate: this.boss ? 1.1 : 1.4, range: 150, minGap: 0.05 });
       }
     }
     if (!this.boss) return;

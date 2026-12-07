@@ -1,27 +1,27 @@
 // Raw Tripo GLBs (tools/raw) -> optimized web GLBs (public/models)
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { textureCompress, meshopt, prune, dedup, resample, dequantize } from '@gltf-transform/functions';
-import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { textureCompress, meshopt, prune, dedup, resample, dequantize, weld, simplify } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import { mat4, vec3 } from 'gl-matrix';
 import fs from 'node:fs';
 
 const ASSETS = {
-  player_mech: { src: 'player_mech_anim', tex: 2048 },
-  boss_mech: { src: 'boss_mech_anim', tex: 2048 },
-  scout_mech: { src: 'scout_mech_anim', tex: 1024 },
-  hover_tank: { src: 'hover_tank', tex: 1024 },
-  drone: { src: 'drone', tex: 1024 },
-  ruin_building: { src: 'ruin_building', tex: 2048 },
-  wrecked_car: { src: 'wrecked_car', tex: 1024 },
-  container: { src: 'container', tex: 1024 },
-  mech_wreck: { src: 'mech_wreck', tex: 1024 },
-  tank_wreck: { src: 'tank_wreck', tex: 1024 },
-  highway_ruin: { src: 'highway_ruin', tex: 2048 },
-  factory_ruin: { src: 'factory_ruin', tex: 2048 },
-  jersey_barrier: { src: 'jersey_barrier', tex: 512 },
-  sandbags: { src: 'sandbags', tex: 512 },
+  player_mech: { src: 'player_mech_anim', tex: 2048, ratio: 0.45 },
+  boss_mech: { src: 'boss_mech_anim', tex: 2048, ratio: 0.45 },
+  scout_mech: { src: 'scout_mech_anim', tex: 1024, ratio: 0.35 },
+  hover_tank: { src: 'hover_tank', tex: 1024, ratio: 0.25 },
+  drone: { src: 'drone', tex: 1024, ratio: 0.25 },
+  ruin_building: { src: 'ruin_building', tex: 1024, ratio: 0.18 },
+  wrecked_car: { src: 'wrecked_car', tex: 1024, ratio: 0.12 },
+  container: { src: 'container', tex: 1024, ratio: 0.18 },
+  mech_wreck: { src: 'mech_wreck', tex: 1024, ratio: 0.18 },
+  tank_wreck: { src: 'tank_wreck', tex: 1024, ratio: 0.18 },
+  highway_ruin: { src: 'highway_ruin', tex: 1024, ratio: 0.20 },
+  factory_ruin: { src: 'factory_ruin', tex: 1024, ratio: 0.25 },
+  jersey_barrier: { src: 'jersey_barrier', tex: 512, ratio: 0.08 },
+  sandbags: { src: 'sandbags', tex: 512, ratio: 0.10 },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],
@@ -29,7 +29,7 @@ const CLIP_NAMES = [
 ];
 const LOOPING = new Set(['idle', 'walk', 'run']);
 
-await MeshoptDecoder.ready; await MeshoptEncoder.ready;
+await MeshoptDecoder.ready; await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
   .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
@@ -85,12 +85,21 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     console.log('ue', key, (fs.statSync(`tools/ue/${key}.glb`).size / 1024 / 1024).toFixed(2), 'MB');
     continue;
   }
-  await doc.transform(
-    dedup(), prune(), resample(),
+  const transforms = [dedup(), prune(), resample()];
+  if (cfg.ratio && cfg.ratio < 1) {
+    transforms.push(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: cfg.ratio, error: 0.015 }));
+  }
+  transforms.push(
     textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: 82 }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
+  await doc.transform(...transforms);
+  let tris = 0;
+  for (const m of doc.getRoot().listMeshes()) for (const p of m.listPrimitives()) {
+    const idx = p.getIndices();
+    tris += idx ? idx.getCount() / 3 : p.getAttribute('POSITION').getCount() / 3;
+  }
   fs.mkdirSync('public/models', { recursive: true });
   await io.write(`public/models/${key}.glb`, doc);
-  console.log(key, (fs.statSync(`public/models/${key}.glb`).size / 1024 / 1024).toFixed(2), 'MB', doc.getRoot().listAnimations().map(a => a.getName()).join(','));
+  console.log(key.padEnd(15), `${Math.round(tris).toString().padStart(6)} tris`, (fs.statSync(`public/models/${key}.glb`).size / 1024 / 1024).toFixed(2), 'MB', doc.getRoot().listAnimations().map(a => a.getName()).join(','));
 }

@@ -31,8 +31,10 @@
 
   <div id="hud" class="hidden">
     <div id="cinebars"><div class="bar top"></div><div class="bar bottom"></div></div>
-    <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div><div id="hitmarker"></div></div>
-    <div id="lock" class="hidden"></div>
+    <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div><div id="hitmarker"></div><div id="dmg-dir"></div></div>
+    <div id="lock" class="hidden"><div id="lock-box"></div><div id="lock-info"><span id="lock-name"></span><span id="lock-dist"></span><div class="lock-bar"><div id="lock-hp"></div></div></div></div>
+    <canvas id="radar" width="160" height="160"></canvas>
+    <div id="skip-hint" class="hidden">PRESS <b>SPACE</b> TO SKIP</div>
     <div id="objective"><div class="obj-label">OBJECTIVE</div><div id="obj-text"></div></div>
     <div id="radio" class="hidden"><div id="radio-name"></div><div id="radio-text"></div></div>
     <div id="status">
