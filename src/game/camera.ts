@@ -12,7 +12,7 @@ export class CameraRig {
   private t = 0;
   fovKick = 0;
   cinematic: null | ((cam: THREE.PerspectiveCamera, dt: number) => void) = null;
-  private sensitivity = 0.0022;
+  private sensitivity = 0.0026;
   blocked: (p: THREE.Vector3) => boolean = () => false;
 
   constructor(readonly cam: THREE.PerspectiveCamera) {}
@@ -40,8 +40,8 @@ export class CameraRig {
       this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 68 + this.fovKick, 1 - Math.exp(-dt * 8));
     } else {
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-      const pivot = target.clone().setY(target.y + height * 1.02);
-      const dist = height * 2.35;
+      const pivot = target.clone().setY(target.y + height * 0.95);
+      const dist = height * 1.95;
       const want = pivot.clone().addScaledVector(aim, -dist).addScaledVector(right, -height * 0.34);
       want.y += height * 0.18;
       // pull in toward the pivot when buildings block the view
@@ -51,15 +51,18 @@ export class CameraRig {
         const q = pivot.clone().addScaledVector(seg, Math.min(d, len + 1.5));
         if (this.blocked(q)) { const keep = Math.max(height * 1.15, d - 2.5); want.copy(pivot).addScaledVector(seg, keep); want.y += (len - keep) * 0.6; break; }
       }
+      // never leave the camera inside geometry
+      const safe = pivot.clone().setY(pivot.y + height * 0.6);
+      for (let i = 0; i < 16 && this.blocked(want); i++) want.lerp(safe, 0.2);
       const gh = heightAt(want.x, want.z) + 1.5;
       if (want.y < gh) want.y = gh;
       const lookAt = pivot.clone().addScaledVector(aim, 60).addScaledVector(right, -height * 0.12);
-      const k = snap ? 1 : 1 - Math.exp(-dt * 10);
+      const k = snap ? 1 : 1 - Math.exp(-dt * 16);
       this.pos.lerp(want, k);
-      this.look.lerp(lookAt, snap ? 1 : 1 - Math.exp(-dt * 16));
+      this.look.lerp(lookAt, snap ? 1 : 1 - Math.exp(-dt * 30));
       this.cam.position.copy(this.pos);
       this.cam.lookAt(this.look);
-      this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 55 + this.fovKick, 1 - Math.exp(-dt * 6));
+      this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 58 + this.fovKick, 1 - Math.exp(-dt * 6));
     }
     this.fovKick *= Math.exp(-dt * 4);
     this.cam.updateProjectionMatrix();

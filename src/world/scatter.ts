@@ -51,7 +51,7 @@ export function createScatter(level: Level) {
     rubble.setColorAt(n, col.setRGB(v, v * 0.95, v * 0.88));
     n++;
   }
-  rubble.count = n; rubble.castShadow = true; rubble.receiveShadow = true;
+  rubble.count = n; rubble.castShadow = false; rubble.receiveShadow = true;
   group.add(rubble);
 
   // Dry grass tufts (crossed quads) with wind sway
@@ -77,8 +77,9 @@ export function createScatter(level: Level) {
         float sway = sin(uTime * 1.8 + wp.x * 0.15 + wp.z * 0.11) * 0.18 + sin(uTime * 3.7 + wp.z * 0.3) * 0.06;
         transformed.x += sway * position.y; transformed.z += sway * 0.6 * position.y;`);
   };
-  const G = 9000;
-  const grass = new THREE.InstancedMesh(cross, grassMat, G);
+  const G = 7000;
+  const CELL = 70;
+  const cells = new Map<string, THREE.Matrix4[]>();
   let m = 0;
   for (let tries = 0; m < G && tries < G * 5; tries++) {
     const x = (R() - 0.5) * 660, z = (R() - 0.5) * 780;
@@ -91,10 +92,17 @@ export function createScatter(level: Level) {
     dummy.rotation.set(0, R() * Math.PI, 0);
     dummy.scale.set(s * 1.3, s, s * 1.3);
     dummy.updateMatrix();
-    grass.setMatrixAt(m++, dummy.matrix);
+    const key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+    if (!cells.has(key)) cells.set(key, []);
+    cells.get(key)!.push(dummy.matrix.clone()); m++;
   }
-  grass.count = m; grass.receiveShadow = true;
-  group.add(grass);
+  // one instanced mesh per cell so off-screen grass is frustum culled
+  for (const mats of cells.values()) {
+    const im = new THREE.InstancedMesh(cross, grassMat, mats.length);
+    mats.forEach((mm, i) => im.setMatrixAt(i, mm));
+    im.computeBoundingSphere(); im.receiveShadow = true;
+    group.add(im);
+  }
 
   return { group, update: (t: number) => { uTime.value = t; } };
 }

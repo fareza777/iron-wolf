@@ -58,6 +58,7 @@ export class Player implements Damageable {
     this.armor = PLAYER.armor; this.heat = 0; this.fuel = PLAYER.jetFuel; this.alive = true; this.shutdown = 0;
     this.body.endOneShot(0);
     this.syncBody();
+    this.body.placeFeet();
     this.rig.snap(this.pos, this.body.height);
   }
 
@@ -138,12 +139,12 @@ export class Player implements Damageable {
       const diff = wrap(targetYaw - this.legYaw);
       this.legYaw = wrap(this.legYaw + THREE.MathUtils.clamp(diff, -PLAYER.legTurnRate * dt, PLAYER.legTurnRate * dt));
       // heavy machines move best along their legs' heading
-      const align = Math.max(0.25, Math.cos(diff));
+      const align = Math.max(0.55, Math.cos(diff));
       wish.multiplyScalar(maxSpeed * align);
     }
     const accel = this.grounded ? PLAYER.accel : PLAYER.accel * 0.3;
-    this.vel.x += (wish.x - this.vel.x) * Math.min(1, accel * dt * 0.35);
-    this.vel.z += (wish.z - this.vel.z) * Math.min(1, accel * dt * 0.35);
+    this.vel.x += (wish.x - this.vel.x) * Math.min(1, accel * dt * 0.6);
+    this.vel.z += (wish.z - this.vel.z) * Math.min(1, accel * dt * 0.6);
     if (sprint && wish.lengthSq() > 0) this.heat += 2.5 * dt;
 
     // --- jump jets
@@ -182,6 +183,8 @@ export class Player implements Damageable {
     const speed = Math.hypot(this.vel.x, this.vel.z);
     this.body.setLocomotion(this.grounded ? speed : 0, PLAYER.walkSpeed, PLAYER.runSpeed, dt);
     this.syncBody();
+    this.body.setMotion(this.vel, this.grounded);
+    this.body.rig.aimPoint = this.controllable ? this.aimPoint : null;
     this.body.update(dt);
     this.engine?.set(0.14 + speed / PLAYER.runSpeed * 0.16, 0.85 + speed / PLAYER.runSpeed * 0.35);
 
@@ -240,6 +243,7 @@ export class Player implements Damageable {
     dir.normalize();
     this.proj.shell(from.clone().addScaledVector(dir, 1.5), dir.clone().multiplyScalar(w.speed), w.damage, 'player');
     g.fx.muzzle(from.clone().addScaledVector(dir, 1.2), dir, 1.2);
+    this.body.rig.kick(0, 0.7);
     g.audio.play('cannon', { volume: 0.55 });
     g.fx.shake = Math.max(g.fx.shake, this.rig.cockpit ? 0.2 : 0.12);
     this.rig.fovKick = Math.min(this.rig.fovKick + 0.4, 2);

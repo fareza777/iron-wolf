@@ -34,6 +34,9 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
         sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, grime, bad);
         diffuseColor *= sampledDiffuseColor;
       #endif`);
+    if (mode === 'mech') sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      float rimF = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
+      totalEmissiveRadiance += vec3(1.0, 0.62, 0.32) * rimF * 0.35;`);
   };
 }
 

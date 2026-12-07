@@ -112,7 +112,7 @@ export class Projectiles {
           if (hit.target) { hit.target.damage(b.dmg, hit.point); if (b.team === 'player') this.registerPlayerHit(hit.target); }
           if (b.kind === 'shell') {
             fx.impact(hit.point, hit.normal, !!hit.target?.metal, b.team === 'player' ? 1.3 : 0.9);
-            if (b.team === 'player' && Math.random() < 0.25) fx.explosion(hit.point, 0.18, { debris: 0 });
+            if (b.team === 'player' && Math.random() < (hit.target ? 0.55 : 0.2)) fx.explosion(hit.point, hit.target ? 0.28 : 0.16, { debris: hit.target ? 2 : 0, ground: !hit.target });
             if (hit.target?.metal) this.g.audio.play('hit_metal', { pos: hit.point, volume: 0.35, minGap: 0.04 });
           } else {
             fx.impact(hit.point, hit.normal, false, 1.1);

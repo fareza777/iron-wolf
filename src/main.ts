@@ -16,6 +16,7 @@ import type { Game } from './game/context';
 import { WORLD, PLAYER } from './config';
 import { crazy } from './platform';
 import { Autopilot } from './game/autopilot';
+import { Drone, HoverTank, WalkerMech } from './game/enemies';
 import { tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -61,11 +62,12 @@ async function boot() {
   const embers = { pos: new THREE.Vector3() };
   fx.addEmbers(embers.pos);
 
-  const g: Game = { scene, fx, audio, level, assets, input, renderer, hud, targets: [], timeScale: 1, stats: { kills: 0, shots: 0, hits: 0, damageTaken: 0, time: 0 } };
+  const g: Game = { scene, fx, audio, level, assets, input, renderer, hud, targets: [], timeScale: 1, hitstop: 0, stats: { kills: 0, shots: 0, hits: 0, damageTaken: 0, time: 0 } };
   const proj = new Projectiles(g);
   const player = new Player(g, proj);
   g.targets.push(player);
-  proj.onPlayerHit = (kill) => hud.hitmarker(kill);
+  proj.onPlayerHit = (kill) => { hud.hitmarker(kill); audio.play('hit_metal', { volume: 0.25, rate: 1.6, minGap: 0.06 }); };
+  g.onKill = (name, boss) => { hud.killFeed(name); audio.play('ui_beep', { volume: 0.5, rate: 0.8 }); g.hitstop = boss ? 0 : 0.06; fx.shake = Math.min(1.2, fx.shake + 0.25); };
   player.onDamaged = (a) => hud.damage(a);
   const mission = new Mission(g, player, proj);
 
@@ -79,7 +81,13 @@ async function boot() {
     cam.lookAt(p.x - 6, p.y + 8, p.z);
     cam.fov = 40; cam.updateProjectionMatrix();
   };
+  // warm up shaders for every enemy type so first spawns don't hitch
+  const warm = [new Drone(g, proj, player, new THREE.Vector3(4, heightAt(4, 290) + 8, 290)), new HoverTank(g, proj, player, new THREE.Vector3(-6, 0, 290)), new WalkerMech(g, proj, player, new THREE.Vector3(10, 0, 285), false), new WalkerMech(g, proj, player, new THREE.Vector3(-12, 0, 280), true)];
   renderer.gl.compile(scene, renderer.camera);
+  renderer.render(0.016);
+  fx.explosion(new THREE.Vector3(0, heightAt(0, 300) + 2, 300), 0.5); fx.update(0.016, renderer.camera.position);
+  renderer.render(0.016);
+  for (const e of warm) e.dispose();
   renderer.render(0.016);
 
   $('loading').classList.add('hidden');
@@ -137,7 +145,8 @@ async function boot() {
     simTime += rawDt;
     if (autopilot && playing) autopilot.update(rawDt * g.timeScale);
     tickSchedule(rawDt * g.timeScale);
-    const dt = rawDt * g.timeScale;
+    g.hitstop = Math.max(0, g.hitstop - rawDt);
+    const dt = rawDt * g.timeScale * (g.hitstop > 0 ? 0.08 : 1);
     if (playing) g.stats.time += rawDt;
     player.update(dt);
     if (playing) mission.update(dt);

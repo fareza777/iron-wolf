@@ -41,12 +41,23 @@ export abstract class Enemy implements Damageable {
   protected mats: THREE.MeshStandardMaterial[] = [];
   root!: THREE.Object3D;
   onDeath?: (e: Enemy) => void;
+  abstract readonly label: string;
+  private smokeT = 0;
+  protected damageFx(dt: number, at: THREE.Vector3) {
+    const k = this.hp / this.maxHp;
+    if (!this.alive || k > 0.6) return;
+    this.smokeT -= dt;
+    if (this.smokeT > 0) return;
+    this.smokeT = k < 0.3 ? 0.05 : 0.12;
+    this.g.fx.smoke.spawn({ pos: at, vel: new THREE.Vector3(rnd(-1, 1), rnd(3, 6), rnd(-1, 1)), life: rnd(1.5, 2.5), size: 1.5, sizeEnd: 6, color: 0x1a1612, alpha: 0.7, alphaEnd: 0, drag: 0.8, fadeIn: 0.1 });
+    if (k < 0.3) this.g.fx.fire.spawn({ pos: at, vel: new THREE.Vector3(0, 4, 0), life: 0.35, size: 2, sizeEnd: 0.5, color: 0xff8a30, alpha: 0.9, alphaEnd: 0 });
+  }
   constructor(protected g: Game, protected proj: Projectiles, protected player: Player, hp: number) { this.hp = this.maxHp = hp; }
   abstract center(out: THREE.Vector3): THREE.Vector3;
   damage(amount: number, _at: THREE.Vector3) {
     if (!this.alive) return;
     this.hp -= amount; this.flashT = 1;
-    if (this.hp <= 0) { this.hp = 0; this.alive = false; this.g.stats.kills++; this.die(); this.onDeath?.(this); }
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; this.g.stats.kills++; this.die(); this.onDeath?.(this); this.g.onKill?.(this.label, this instanceof WalkerMech && this.boss); }
   }
   protected abstract die(): void;
   protected tickFlash(dt: number) {
@@ -64,11 +75,14 @@ export abstract class Enemy implements Damageable {
 }
 
 export class Drone extends Enemy {
+  readonly label = 'ATTACK DRONE';
   radius = 2.6;
+  private diveT = rnd(4, 8);
+  private diving = 0;
   private vel = new THREE.Vector3();
   private orbitA = Math.random() * Math.PI * 2;
-  private orbitR = rnd(45, 75);
-  private alt = rnd(14, 26);
+  private orbitR = rnd(30, 55);
+  private alt = rnd(10, 18);
   private fireT = rnd(1.5, 3);
   private falling = false;
   private spin = 0;
@@ -96,10 +110,14 @@ export class Drone extends Enemy {
       return;
     }
     if (!this.alive) return;
-    this.orbitA += dt * (14 / this.orbitR);
-    const target = v1.set(pp.x + Math.cos(this.orbitA) * this.orbitR, 0, pp.z + Math.sin(this.orbitA) * this.orbitR);
-    target.y = Math.max(heightAt(target.x, target.z), pp.y) + this.alt + Math.sin(this.orbitA * 3) * 3;
-    const desired = target.sub(this.pos).clampLength(0, 26);
+    this.orbitA += dt * (16 / this.orbitR);
+    this.diveT -= dt;
+    if (this.diveT <= 0 && this.diving <= 0) { this.diving = 2.6; this.diveT = rnd(6, 10); }
+    const r = this.diving > 0 ? this.orbitR * 0.35 : this.orbitR;
+    const target = v1.set(pp.x + Math.cos(this.orbitA) * r, 0, pp.z + Math.sin(this.orbitA) * r);
+    target.y = Math.max(heightAt(target.x, target.z), pp.y) + (this.diving > 0 ? 7 : this.alt) + Math.sin(this.orbitA * 3) * 2;
+    if (this.diving > 0) { this.diving -= dt; if (Math.random() < dt * 5) { const f = this.pos.clone(); const d = this.player.center(new THREE.Vector3()).add(new THREE.Vector3(rnd(-4, 4), rnd(-2, 2), rnd(-4, 4))).sub(f).normalize(); this.proj.shell(f, d.multiplyScalar(160), 2.5, 'enemy', 0xff5030, 0.35); this.g.audio.play('cannon', { pos: f, volume: 0.25, rate: 1.8, minGap: 0.05 }); } }
+    const desired = target.sub(this.pos).clampLength(0, this.diving > 0 ? 38 : 28);
     this.vel.lerp(desired, Math.min(1, dt * 1.2));
     this.pos.addScaledVector(this.vel, dt);
     const gh = heightAt(this.pos.x, this.pos.z) + 6;
@@ -108,13 +126,14 @@ export class Drone extends Enemy {
     const toP = v2.subVectors(this.player.center(new THREE.Vector3()), this.pos);
     this.root.rotation.set(-this.vel.z * 0.02, Math.atan2(toP.x, toP.z), this.vel.x * 0.02);
     this.loop?.set(Math.max(0, 0.25 - toP.length() / 600), 1);
+    this.damageFx(dt, this.pos);
     this.fireT -= dt;
     if (this.fireT <= 0 && this.player.alive) {
       this.fireT = rnd(1.6, 2.8);
       const from = this.pos.clone().add(new THREE.Vector3(0, -1, 0));
       const aim = this.player.center(new THREE.Vector3()).add(this.player.vel.clone().multiplyScalar(0.6)).add(new THREE.Vector3(rnd(-3, 3), rnd(-2, 2), rnd(-3, 3)));
       const dir = aim.sub(from).normalize();
-      for (let i = 0; i < 3; i++) later(() => { if (this.alive) { this.proj.bolt(from, dir.clone().multiplyScalar(95), 9, 'enemy', 0xff4020, 0.7); this.g.audio.play('enemy_shot', { pos: from, volume: 0.4, range: 120 }); } }, i * 110);
+      for (let i = 0; i < 3; i++) later(() => { if (this.alive) { this.proj.bolt(from, dir.clone().multiplyScalar(95), 6, 'enemy', 0xff4020, 0.7); this.g.audio.play('enemy_shot', { pos: from, volume: 0.4, range: 120 }); } }, i * 110);
       this.g.fx.muzzle(from, dir, 0.6, 0xff5030);
     }
   }
@@ -126,6 +145,7 @@ export class Drone extends Enemy {
 }
 
 export class HoverTank extends Enemy {
+  readonly label = 'HOVER TANK';
   radius = 4.2;
   private yaw = 0;
   private vel = new THREE.Vector3();
@@ -155,7 +175,7 @@ export class HoverTank extends Enemy {
     if (this.retarget <= 0) {
       this.retarget = rnd(3, 6);
       const a = Math.atan2(this.pos.x - pp.x, this.pos.z - pp.z) + rnd(-0.8, 0.8);
-      const d = rnd(60, 100);
+      const d = rnd(45, 80);
       this.goal.set(pp.x + Math.sin(a) * d, 0, pp.z + Math.cos(a) * d);
     }
     const to = v1.subVectors(this.goal, this.pos).setY(0);
@@ -172,6 +192,7 @@ export class HoverTank extends Enemy {
     this.root.rotation.set(Math.sin(this.bob) * 0.02 - this.vel.length() * 0.004, this.yaw, Math.cos(this.bob * 1.3) * 0.02);
     if (Math.random() < 0.6) this.g.fx.dust.spawn({ pos: this.pos.clone().setY(this.pos.y - 1.4).add(new THREE.Vector3(rnd(-3, 3), 0, rnd(-3, 3))), vel: new THREE.Vector3(rnd(-4, 4), 0.5, rnd(-4, 4)), life: 1.2, size: 2, sizeEnd: 6, color: 0x7a6650, alpha: 0.3, alphaEnd: 0, drag: 2, fadeIn: 0.1 });
 
+    this.damageFx(dt, this.center(new THREE.Vector3()));
     const from = this.muzzlePos(new THREE.Vector3());
     const aimPt = this.player.center(new THREE.Vector3());
     if (this.charge >= 0) {
@@ -183,7 +204,7 @@ export class HoverTank extends Enemy {
       if (this.charge >= 1.6) {
         this.charge = -1; (this.chargeLine.material as THREE.MeshBasicMaterial).opacity = 0;
         const dir = aimPt.clone().add(new THREE.Vector3(rnd(-1.5, 1.5), rnd(-1, 1), rnd(-1.5, 1.5))).sub(from).normalize();
-        this.proj.beam(from, dir, 500, 85, 'enemy', 0x7fd6ff, 0.5, 0.35);
+        this.proj.beam(from, dir, 500, 60, 'enemy', 0x7fd6ff, 0.5, 0.35);
         this.proj.beam(from, dir, 500, 0, 'enemy', 0xffffff, 0.18, 0.25);
         this.g.fx.muzzle(from, dir, 1.6, 0x88ddff);
         this.g.audio.play('laser', { pos: from, volume: 1, rate: 0.6, range: 260 });
@@ -212,6 +233,7 @@ export class HoverTank extends Enemy {
 }
 
 export class WalkerMech extends Enemy {
+  get label() { return this.boss ? 'WARLORD' : 'SCOUT MECH'; }
   radius: number;
   readonly body: MechBody;
   private yaw = 0;
@@ -247,6 +269,7 @@ export class WalkerMech extends Enemy {
       for (let i = 0; i < 4; i++) this.g.fx.dust.spawn({ pos: p.clone().setY(heightAt(p.x, p.z) + 0.3), vel: new THREE.Vector3(rnd(-4, 4), 0.8, rnd(-4, 4)), life: 1.5, size: boss ? 3 : 1.6, sizeEnd: boss ? 9 : 4.5, color: 0x7a6852, alpha: 0.5, alphaEnd: 0, drag: 2.5, fadeIn: 0.05 });
     };
     this.sync();
+    this.body.placeFeet();
   }
   center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + this.body.height * 0.6); }
   private sync() { this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; }
@@ -281,9 +304,12 @@ export class WalkerMech extends Enemy {
     this.body.torsoYaw += (THREE.MathUtils.clamp(twist, -1.6, 1.6) - this.body.torsoYaw) * Math.min(1, dt * 4);
     this.body.setLocomotion(sp, this.walk, this.run, dt);
     this.sync();
+    this.body.setMotion(this.vel, true);
+    this.body.rig.aimPoint = this.player.center(new THREE.Vector3());
     this.body.update(dt);
     if (!this.player.alive) return;
 
+    this.damageFx(dt, this.center(new THREE.Vector3()).setY(this.pos.y + this.body.height * 0.75));
     const aim = this.player.center(new THREE.Vector3());
     // gatling / MG bursts
     this.fireT -= dt;

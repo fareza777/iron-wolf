@@ -2,14 +2,16 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { repairTripoTexture } from '../world/level';
+import { MechRig } from './procedural';
 
 const Y = new THREE.Vector3(0, 1, 0);
 const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
-const v1 = new THREE.Vector3();
 
 /** Skinned, animated mech body shared by the player, scouts and the boss. */
 export class MechBody {
   readonly root = new THREE.Group();
+  /** Holds hip bob / sway / lean so the model's own transform keeps its facing correction. */
+  readonly tilt = new THREE.Group();
   readonly model: THREE.Object3D;
   readonly mixer: THREE.AnimationMixer;
   readonly actions = new Map<string, THREE.AnimationAction>();
@@ -18,11 +20,12 @@ export class MechBody {
   private bones = new Map<string, THREE.Bone>();
   private mats: THREE.MeshStandardMaterial[] = [];
   private flashT = 0;
-  private feet: { bone: THREE.Bone; up: boolean }[] = [];
-  private footMin = Infinity;
   onFootstep?: (pos: THREE.Vector3) => void;
   private loco = { idle: 1, walk: 0, run: 0 };
   private oneShot: string | null = null;
+  readonly rig: MechRig;
+  private vel = new THREE.Vector3();
+  private grounded = true;
   private waist?: THREE.Bone;
   private waistRest = new THREE.Quaternion();
 
@@ -34,7 +37,8 @@ export class MechBody {
     this.model.scale.setScalar(s);
     this.model.position.y = -box.min.y * s;
     this.height = height;
-    this.root.add(this.model);
+    this.tilt.add(this.model);
+    this.root.add(this.tilt);
     this.model.traverse((o) => {
       const b = o as THREE.Bone;
       if (b.isBone) this.bones.set(b.name, b);
@@ -59,7 +63,17 @@ export class MechBody {
     }
     this.waist = this.bones.get('Waist') ?? this.bones.get('Spine01');
     if (this.waist) this.waistRest.copy(this.waist.quaternion);
-    for (const n of ['L_Foot', 'R_Foot']) { const b = this.bones.get(n); if (b) this.feet.push({ bone: b, up: false }); }
+    // Tripo biped rigs face local +X; turn the model so +Z is forward for gameplay code.
+    {
+      const yaw = -Math.PI / 2;
+      const c = Math.cos(yaw), sn = Math.sin(yaw);
+      const px = this.model.position.x, pz = this.model.position.z;
+      this.model.position.x = px * c + pz * sn; this.model.position.z = -px * sn + pz * c;
+      this.model.rotation.y = yaw;
+      this.root.updateMatrixWorld(true);
+    }
+    this.rig = new MechRig(this.root, this.tilt, (n) => this.bones.get(n), height);
+    this.rig.onStep = (p) => this.onFootstep?.(p);
   }
 
   bone(name: string) { return this.bones.get(name); }
@@ -73,9 +87,7 @@ export class MechBody {
   setLocomotion(speed: number, walkSpeed: number, runSpeed: number, dt: number) {
     if (this.oneShot) return;
     const t = { idle: 0, walk: 0, run: 0 };
-    if (speed < 0.5) t.idle = 1;
-    else if (speed < walkSpeed) { const k = speed / walkSpeed; t.idle = 1 - k; t.walk = k; }
-    else { const k = Math.min(1, (speed - walkSpeed) / (runSpeed - walkSpeed)); t.walk = 1 - k; t.run = k; }
+    t.idle = 1; void speed; void walkSpeed; void runSpeed;
     const blend = 1 - Math.exp(-dt * 6);
     for (const k of ['idle', 'walk', 'run'] as const) {
       this.loco[k] += (t[k] - this.loco[k]) * blend;
@@ -91,17 +103,22 @@ export class MechBody {
     const a = this.actions.get(name);
     if (!a) return 0;
     this.oneShot = name;
+    this.rig.enabled = false;
     for (const [k, other] of this.actions) if (k !== name) other.fadeOut(fade);
     a.reset().setEffectiveWeight(1).fadeIn(fade).play();
     return a.getClip().duration;
   }
 
   endOneShot(fade = 0.4) {
+    this.rig.enabled = true;
     if (!this.oneShot) return;
     this.actions.get(this.oneShot)?.fadeOut(fade);
     for (const k of ['idle', 'walk', 'run']) { const a = this.actions.get(k); if (a) { a.reset().play(); a.fadeIn(fade); } }
     this.oneShot = null;
   }
+
+  setMotion(vel: THREE.Vector3, grounded: boolean) { this.vel.copy(vel); this.grounded = grounded; }
+  placeFeet() { this.root.updateMatrixWorld(true); this.rig.reset(); }
 
   flash(amount = 1) { this.flashT = Math.max(this.flashT, amount); }
 
@@ -122,15 +139,7 @@ export class MechBody {
       this.flashT = Math.max(0, this.flashT - dt * 5);
       for (const m of this.mats) m.emissiveIntensity = 1, m.emissive.setRGB(this.flashT * 0.35, this.flashT * 0.12, this.flashT * 0.03);
     }
-    if (this.onFootstep && !this.oneShot) {
-      for (const f of this.feet) {
-        const y = f.bone.getWorldPosition(v1).y - this.root.position.y;
-        this.footMin = Math.min(this.footMin + dt * 0.02, y);
-        const contact = y < this.footMin + this.height * 0.025;
-        if (contact && f.up) this.onFootstep(v1.clone());
-        if (y > this.footMin + this.height * 0.05) f.up = true; else if (contact) f.up = false;
-      }
-    }
+    if (!this.oneShot) this.rig.update(dt, this.vel, this.grounded);
   }
 
   setVisible(v: boolean) { this.model.visible = v; }

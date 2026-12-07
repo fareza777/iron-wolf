@@ -55,6 +55,26 @@ const scenarios = {
     await sleep(4000); await shot('26-end-screen');
     console.log('end visible', await qa(() => !document.getElementById('end').classList.contains('hidden')), await qa(() => document.getElementById('end-stats').innerText));
   },
+  async gait() {
+    await qa(() => window.__qa.startGame(1));
+    await sleep(2500);
+    await qa(() => { const q = window.__qa, p = q.player; p.invulnerable = true; q.mission.enemies.forEach((e) => e.damage(99999, e.pos));
+      p.rig.cinematic = (cam) => { const side = new q.THREE.Vector3(Math.cos(p.legYaw), 0, -Math.sin(p.legYaw)); cam.position.copy(p.pos).addScaledVector(side, 20).setY(p.pos.y + 5); cam.lookAt(p.pos.x, p.pos.y + 5, p.pos.z); cam.fov = 40; cam.updateProjectionMatrix(); };
+      p.controllable = true; q.g.input.enabled = true; p.spawn(-90, 240, Math.PI); p.controllable = true; });
+    await page.keyboard.down('KeyW');
+    await sleep(1500);
+    for (let i = 0; i < 12; i++) { await shot(`30-gait-${String(i).padStart(2, '0')}`); await sleep(120); }
+    await page.keyboard.down('ShiftLeft');
+    await sleep(1200);
+    for (let i = 0; i < 8; i++) { await shot(`31-run-${String(i).padStart(2, '0')}`); await sleep(100); }
+    await page.keyboard.up('ShiftLeft');
+    await qa(() => { const q = window.__qa, p = q.player; p.rig.cinematic = (cam) => { const f = new q.THREE.Vector3(Math.sin(p.legYaw), 0, Math.cos(p.legYaw)); cam.position.copy(p.pos).addScaledVector(f, 24).setY(p.pos.y + 6); cam.lookAt(p.pos.x, p.pos.y + 6, p.pos.z); }; });
+    await sleep(600); await shot('33-front'); await sleep(250); await shot('33-front-b');
+    await qa(() => { window.__qa.player.rig.cinematic = null; });
+    await sleep(800); await shot('34-gameplay'); await sleep(300); await shot('34-gameplay-b');
+    await page.keyboard.up('KeyW');
+    await sleep(1500); await shot('32-stop');
+  },
   async boss() {
     await qa(() => { window.__qa.startGame(2); });
     await sleep(2500);

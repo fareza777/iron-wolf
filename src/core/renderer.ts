@@ -23,10 +23,10 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement, scene: THREE.Scene) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: true, powerPreference: 'high-performance' });
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.gl.toneMapping = THREE.NoToneMapping;
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
-    this.pixelRatio = Math.min(window.devicePixelRatio, 1.25);
+    this.pixelRatio = Math.min(window.devicePixelRatio, 1);
     this.gl.setPixelRatio(this.pixelRatio);
 
     this.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 2500);
@@ -55,9 +55,10 @@ export class Renderer {
     const vignette = new VignetteEffect({ offset: 0.28, darkness: 0.62 });
     const noise = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
     noise.blendMode.opacity.value = 0.07;
-    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.chroma));
-    this.composer.addPass(new EffectPass(this.camera, tone));
-    this.composer.addPass(new EffectPass(this.camera, this.grade, sat, vignette, noise, new SMAAEffect()));
+    // one full-screen pass for bloom+grade (no contrast ops before tone mapping), one for AA
+    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.chroma, tone, vignette));
+    this.composer.addPass(new EffectPass(this.camera, new SMAAEffect()));
+    void sat; void noise; void this.grade;
     if (flags.has('nopost')) this.composer.passes.slice(1).forEach((p) => (p.enabled = false));
 
     this.resize();
@@ -91,12 +92,12 @@ export class Renderer {
   // Keep framerate on integrated GPUs by scaling internal resolution.
   private adaptResolution(dt: number) {
     this.frameTimes.push(dt);
-    if (this.frameTimes.length < 45) return;
+    if (this.frameTimes.length < 30) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
-    const max = Math.min(window.devicePixelRatio, 1.25);
+    const max = Math.min(window.devicePixelRatio, 1);
     let next = this.pixelRatio;
-    if (avg > 1 / 40) next = Math.max(0.55, this.pixelRatio - 0.1);
+    if (avg > 1 / 52) next = Math.max(0.6, this.pixelRatio - 0.08);
     else if (avg < 1 / 57) next = Math.min(max, this.pixelRatio + 0.05);
     if (Math.abs(next - this.pixelRatio) > 0.01) { this.pixelRatio = next; this.resize(); }
   }

@@ -29,5 +29,7 @@ export interface Game {
   hud: Hud;
   targets: Damageable[];
   timeScale: number;
+  hitstop: number;
+  onKill?: (name: string, boss: boolean) => void;
   stats: { kills: number; shots: number; hits: number; damageTaken: number; time: number };
 }

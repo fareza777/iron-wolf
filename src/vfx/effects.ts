@@ -47,7 +47,7 @@ export class Effects {
     const chunk = new THREE.DodecahedronGeometry(0.5, 0);
     const chunkMat = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9, metalness: 0.3 });
     this.debrisMesh = new THREE.InstancedMesh(chunk, chunkMat, 300);
-    this.debrisMesh.castShadow = true; this.debrisMesh.count = 0; this.debrisMesh.frustumCulled = false;
+    this.debrisMesh.castShadow = false; this.debrisMesh.count = 0; this.debrisMesh.frustumCulled = false;
     this.group.add(this.debrisMesh);
     const decalMat = new THREE.MeshBasicMaterial({ map: this.tex.scorch, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, color: 0x111111 });
     for (let i = 0; i < 60; i++) {
@@ -180,11 +180,11 @@ export class Effects {
         }
         if (e.light) e.light.intensity = (180 + Math.sin(performance.now() * 0.023 + e.pos.x) * 50 + Math.random() * 60) * s;
       } else if (e.kind === 'smoke') {
-        const rate = 1 / (4 * s);
+        const rate = 1 / (2.6 * s);
         while (e.acc > rate) {
           e.acc -= rate;
           const c = rnd(0.1, 0.2);
-          this.smoke.spawn({ pos: e.pos.clone().add(V().set(rnd(-3, 3) * s, 0, rnd(-3, 3) * s)), vel: V().set(2.2 + rnd(-0.5, 0.5), rnd(5, 8) * s, rnd(-0.5, 0.5) + 0.6), life: rnd(10, 16), size: 6 * s, sizeEnd: 34 * s,
+          this.smoke.spawn({ pos: e.pos.clone().add(V().set(rnd(-3, 3) * s, 0, rnd(-3, 3) * s)), vel: V().set(2.2 + rnd(-0.5, 0.5), rnd(5, 8) * s, rnd(-0.5, 0.5) + 0.6), life: rnd(9, 13), size: 6 * s, sizeEnd: 24 * s,
             color: new THREE.Color(c * 1.2, c * 1.05, c * 0.9), colorEnd: 0x9a8f82, alpha: 0.55, alphaEnd: 0, drag: 0.12, rotVel: rnd(-0.15, 0.15), fadeIn: 1.2 });
         }
       } else {

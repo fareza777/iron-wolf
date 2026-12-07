@@ -33,6 +33,11 @@ export class Hud {
     tc.classList.remove('hidden', 'show'); void tc.offsetWidth; tc.classList.add('show');
   }
 
+  killFeed(name: string) {
+    const d = document.createElement('div'); d.className = 'kf'; d.innerHTML = `${name}<b>DESTROYED</b>`;
+    $('killfeed').appendChild(d); setTimeout(() => d.remove(), 2700);
+  }
+
   hitmarker(kill: boolean) {
     const h = $('hitmarker');
     h.classList.add('on'); h.classList.toggle('kill', kill);
@@ -71,7 +76,7 @@ export class Hud {
     if (this.warnTimer > 0) { this.warnTimer -= dt; if (this.warnTimer <= 0) $('warning').classList.add('hidden'); }
     if (this.hitTimer > 0) { this.hitTimer -= dt; if (this.hitTimer <= 0) $('hitmarker').classList.remove('on'); }
     this.dmgTimer = Math.max(0, this.dmgTimer - dt * 0.8);
-    ($('damage-vignette') as HTMLElement).style.opacity = `${Math.max(this.dmgTimer, s.armor < 0.25 ? 0.35 + Math.sin(performance.now() * 0.008) * 0.15 : 0)}`;
+    ($('damage-vignette') as HTMLElement).style.opacity = `${Math.max(this.dmgTimer, s.armor < 0.2 ? 0.18 + Math.sin(performance.now() * 0.008) * 0.08 : 0)}`;
 
     const lock = $('lock');
     if (s.lockPos) {
