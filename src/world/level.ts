@@ -6,10 +6,26 @@ import { rng } from '../core/noise';
 
 export interface Collider { x: number; z: number; hx: number; hz: number; c: number; s: number; top: number; base: number }
 
-/** Tripo leaves texels it never saw (roofs, undersides) flat white with black seams; paint them as grimy metal/concrete. */
-export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' = 'prop') {
-  mat.customProgramCacheKey = () => 'tripo-' + mode;
+/**
+ * Tripo leaves texels it never saw (roofs, undersides) flat white with black seams; paint them as grimy metal/concrete.
+ * With `dust`, instanced props get a dusty tint near their ground line (per-instance `instBase` terrain height).
+ */
+export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' = 'prop', dust = false) {
+  mat.customProgramCacheKey = () => 'tripo-' + mode + (dust ? '-dust' : '');
   mat.onBeforeCompile = (sh) => {
+    if (dust) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float instBase;\nvarying float vDHeight;')
+        .replace('#include <worldpos_vertex>', /* glsl */ `#include <worldpos_vertex>
+          {
+            mat4 dm = modelMatrix;
+            #ifdef USE_INSTANCING
+              dm = modelMatrix * instanceMatrix;
+            #endif
+            vDHeight = (dm * vec4(transformed, 1.0)).y - instBase;
+          }`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDHeight;');
+    }
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
       #ifdef USE_MAP
         vec4 sampledDiffuseColor = texture2D(map, vMapUv);
@@ -20,7 +36,10 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
         vec3 grime = vec3(0.32, 0.3, 0.27) * (0.72 + 0.38 * gn);
         sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, grime, bad);
         diffuseColor *= sampledDiffuseColor;
-      #endif`);
+      #endif
+      ${dust ? /* glsl */ `
+        float dDust = (1.0 - smoothstep(0.0, 2.2, vDHeight)) * 0.5;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.21, 0.16), dDust);` : ''}`);
     if (mode === 'mech') {
       sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float rimF = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
@@ -31,6 +50,7 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
 
 const SIZES: Partial<Record<ModelName, { size: number; byHeight?: boolean; sink?: number; shadow?: boolean }>> = {
   ruin_building: { size: 25, byHeight: true, sink: 0.9, shadow: true },
+  ruin_building_far: { size: 25, byHeight: true, sink: 0.9, shadow: false },
   factory_ruin: { size: 46, sink: 0.7, shadow: true },
   highway_ruin: { size: 36, sink: 0.6, shadow: true },
   container: { size: 11.5, sink: 0.15, shadow: true },
@@ -43,6 +63,7 @@ const SIZES: Partial<Record<ModelName, { size: number; byHeight?: boolean; sink?
 
 const PALETTES: Partial<Record<ModelName, number[]>> = {
   ruin_building: [0x9c9286, 0x867d73, 0xaba196, 0x7a746c, 0x928578],
+  ruin_building_far: [0x6a635c],
   factory_ruin: [0xa59688, 0x8c8279, 0x9b8e80],
   highway_ruin: [0x9a9288, 0x888179],
   container: [0xc46438, 0x456078, 0x5c6e4e, 0x8d4a3a, 0x9c8248],
@@ -53,7 +74,7 @@ const PALETTES: Partial<Record<ModelName, number[]>> = {
   tank_wreck: [0xa0988e],
 };
 
-interface Placement { mat: THREE.Matrix4; color: number }
+interface Placement { mat: THREE.Matrix4; color: number; base: number }
 
 export class Level {
   readonly group = new THREE.Group();
@@ -89,9 +110,11 @@ export class Level {
     if (!m) return;
     const s = m.scale * scaleMul;
     const hx = (m.size.x * s) / 2, hz = (m.size.z * s) / 2;
+    // lowest terrain under the footprint (corners, edge midpoints, centre) so no side ever floats
     let gh = Infinity;
-    for (const [dx, dz] of [[0, 0], [hx * 0.7, hz * 0.7], [-hx * 0.7, hz * 0.7], [hx * 0.7, -hz * 0.7], [-hx * 0.7, -hz * 0.7]]) {
-      const c = Math.cos(yaw), sn = Math.sin(yaw);
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    for (const fx of [-0.95, 0, 0.95]) for (const fz of [-0.95, 0, 0.95]) {
+      const dx = hx * fx, dz = hz * fz;
       gh = Math.min(gh, heightAt(x + dx * c + dz * sn, z - dx * sn + dz * c));
     }
     const sink = (SIZES[name]?.sink ?? 0.1) + sinkExtra;
@@ -104,7 +127,7 @@ export class Level {
     const pal = PALETTES[name] ?? [0xffffff];
     const col = color ?? pal[Math.abs(Math.round(x * 7 + z * 13)) % pal.length];
     if (!this.batches.has(name)) this.batches.set(name, []);
-    this.batches.get(name)!.push({ mat: mWorld, color: col });
+    this.batches.get(name)!.push({ mat: mWorld, color: col, base: gh });
     if (collide) {
       this.colliders.push({ x, z, hx: hx * 0.88, hz: hz * 0.88, c: Math.cos(yaw), s: Math.sin(yaw), top: gh + m.size.y * s, base: gh - 2 });
     }
@@ -118,19 +141,33 @@ export class Level {
       srcMat.envMapIntensity = 0.55;
       srcMat.metalness = Math.min(srcMat.metalness, 0.35);
       srcMat.roughness = Math.max(srcMat.roughness, 0.8);
-      repairTripoTexture(srcMat, 'prop');
-      const im = new THREE.InstancedMesh(m.mesh.geometry, srcMat, list.length);
+      repairTripoTexture(srcMat, 'prop', true);
       const cast = SIZES[name]?.shadow ?? false;
-      im.castShadow = cast;
-      im.receiveShadow = true;
-      for (let i = 0; i < list.length; i++) {
-        im.setMatrixAt(i, list[i].mat);
-        im.setColorAt(i, col.setHex(list[i].color));
+      // split into 80 m bands along the valley so the camera and the player-following shadow frustum cull whole bands
+      const bands = new Map<number, Placement[]>();
+      for (const p of list) {
+        const b = Math.floor(p.mat.elements[14] / 80);
+        if (!bands.has(b)) bands.set(b, []);
+        bands.get(b)!.push(p);
       }
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere();
-      this.group.add(im);
+      const src = m.mesh.geometry;
+      for (const band of bands.values()) {
+        const geo = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(src.attributes)) geo.setAttribute(k, a);
+        geo.setIndex(src.index);
+        geo.setAttribute('instBase', new THREE.InstancedBufferAttribute(new Float32Array(band.map((p) => p.base)), 1));
+        const im = new THREE.InstancedMesh(geo, srcMat, band.length);
+        im.castShadow = cast;
+        im.receiveShadow = true;
+        for (let i = 0; i < band.length; i++) {
+          im.setMatrixAt(i, band[i].mat);
+          im.setColorAt(i, col.setHex(band[i].color));
+        }
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.computeBoundingSphere();
+        this.group.add(im);
+      }
     }
     this.batches.clear();
   }
@@ -250,7 +287,7 @@ export class Level {
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2 + R() * 0.14;
       const d = 295 + R() * 35;
-      this.place('ruin_building', Math.cos(a) * d, Math.sin(a) * d, R() * Math.PI, 1.35 + R() * 0.65, false, 0x6a635c, 8);
+      this.place('ruin_building_far', Math.cos(a) * d, Math.sin(a) * d, R() * Math.PI, 1.35 + R() * 0.65, false, 0x6a635c, 8);
     }
 
     // Flush all queued props into batched InstancedMeshes!

@@ -13,15 +13,19 @@ const ASSETS = {
   scout_mech: { src: 'scout_mech_anim', tex: 2048, ratio: 0.4, q: 90 },
   hover_tank: { src: 'hover_tank', tex: 2048, ratio: 0.45, q: 90 },
   drone: { src: 'drone', tex: 1024, ratio: 0.45, q: 90 },
-  ruin_building: { src: 'ruin_building', tex: 1024, ratio: 0.18 },
-  wrecked_car: { src: 'wrecked_car', tex: 1024, ratio: 0.12 },
-  container: { src: 'container', tex: 1024, ratio: 0.18 },
-  mech_wreck: { src: 'mech_wreck', tex: 1024, ratio: 0.18 },
-  tank_wreck: { src: 'tank_wreck', tex: 1024, ratio: 0.18 },
-  highway_ruin: { src: 'highway_ruin', tex: 1024, ratio: 0.20 },
-  factory_ruin: { src: 'factory_ruin', tex: 1024, ratio: 0.25 },
-  jersey_barrier: { src: 'jersey_barrier', tex: 512, ratio: 0.08 },
-  sandbags: { src: 'sandbags', tex: 512, ratio: 0.10 },
+  // ao: strength of the Blender-baked ground/cavity AO (tools/raw/bake/<src>_ao.png) multiplied into base colour
+  ruin_building: { src: 'ruin_building', tex: 2048, ratio: 0.24, ao: 0.7, q: 88 },
+  ruin_building_far: { src: 'ruin_building', tex: 512, ratio: 0.07, ao: 0.7 },
+  wrecked_car: { src: 'wrecked_car', tex: 1024, ratio: 0.25, ao: 0.6 },
+  container: { src: 'container', tex: 1024, ratio: 0.3, ao: 0.6, q: 90 },
+  mech_wreck: { src: 'mech_wreck', tex: 1024, ratio: 0.3, ao: 0.6, q: 90 },
+  tank_wreck: { src: 'tank_wreck', tex: 1024, ratio: 0.3, ao: 0.6, q: 90 },
+  highway_ruin: { src: 'highway_ruin', tex: 2048, ratio: 0.26, ao: 0.7, q: 88 },
+  factory_ruin: { src: 'factory_ruin', tex: 2048, ratio: 0.3, ao: 0.7, q: 88 },
+  jersey_barrier: { src: 'jersey_barrier', tex: 512, ratio: 0.08, ao: 0.5 },
+  sandbags: { src: 'sandbags', tex: 512, ratio: 0.10, ao: 0.5 },
+  // Blender debris kit (tools/raw/props_work.blend): fractured concrete + rebar, decimated Poly Haven boulders
+  debris: { src: 'debris', tex: 1024, q: 86 },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],
@@ -71,6 +75,22 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     tex.setImage(new Uint8Array(await sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
     console.log('  swizzled', tex.getName());
   }
+  const aoPath = `tools/raw/bake/${cfg.src}_ao.png`;
+  if (cfg.ao && fs.existsSync(aoPath)) {
+    for (const mat of doc.getRoot().listMaterials()) {
+      const tex = mat.getBaseColorTexture();
+      if (!tex) continue;
+      const { data, info } = await sharp(Buffer.from(tex.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const ao = await sharp(aoPath).resize(info.width, info.height).extractChannel(0).raw().toBuffer();
+      const out = Buffer.alloc(info.width * info.height * 3);
+      for (let i = 0; i < ao.length; i++) {
+        const f = 1 - cfg.ao + cfg.ao * (ao[i] / 255);
+        for (let c = 0; c < 3; c++) out[i * 3 + c] = data[i * info.channels + c] * f;
+      }
+      tex.setImage(new Uint8Array(await sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer())).setMimeType('image/png');
+      console.log('  baked AO into', tex.getName());
+    }
+  }
   for (const anim of doc.getRoot().listAnimations()) {
     const m = CLIP_NAMES.find(([re]) => re.test(anim.getName()));
     const name = m ? m[1] : anim.getName();
@@ -90,7 +110,8 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     transforms.push(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: cfg.ratio, error: 0.015 }));
   }
   transforms.push(
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: cfg.q ?? 86 }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: cfg.q ?? 86, slots: /^baseColorTexture$/ }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [Math.min(cfg.tex, 1024), Math.min(cfg.tex, 1024)], quality: cfg.q ?? 86, slots: /^(?!baseColorTexture$).*$/ }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
   await doc.transform(...transforms);

@@ -27,8 +27,16 @@
 - Screen timelapse may still be recording via ffmpeg gdigrab to `G:\My Drive\F7 Developer - Content\Devin Promo\progress\`.
 - rust-blender-mcp v0.5.0 installed (`devin mcp add -s user rust-blender -- rust-blender-mcp`, extension installed into Blender). Needs a fresh session to load; enable the MCP extension in Blender (N panel > MCP).
 
+### Session 2: props/environment via rust-blender MCP (done)
+- Blender work file: `tools/raw/props_work.blend` (gitignored, with the raw Tripo props, AO bake ground plane, debris kit).
+- Cycles AO bakes (with a ground plane, GPU = Intel oneAPI, ~60 s each) in `tools/raw/bake/<src>_ao.png`; `build-assets.mjs` multiplies them into base colour (`ao:` strength per asset).
+- Big structures (ruin_building/factory/highway) export 2048 base colour (other maps 1024), lighter simplify. `ruin_building_far` = low LOD for the skyline ring.
+- `debris` = Blender kit: fractured concrete chunks with rebar (bmesh, Poly Haven concrete_layers_02 / rust_coarse_01) + Poly Haven namaqualand boulders decimated with baked normals. Used by `src/world/scatter.ts` (rubble piles on every large footprint + field rocks), banded per 100 m for culling, no shadows.
+- Level props are split into 80 m bands (culling incl. shadow pass) and get a dusty tint near their base (`instBase` attribute, `repairTripoTexture(mat, 'prop', true)`). Placement samples 9 footprint points (lowest wins).
+- A world-space detail-texture layer was tried and dropped: barely visible, cost 2-5 ms.
+- Bench: `node tools/bench.mjs base [flag...]` (frozen time, fixed cameras, median frame ms; compare variants in one run, single runs are noisy). Props screenshots: `node tools/propshots.mjs <outDir>`. Last: ~21.4 ms vs 20.6 ms before this session (with Blender open).
+
 ### Next steps (user requests not done yet)
-1. Use rust-blender MCP to improve props/environment: sharper textures, fix building bases floating/sinking, add detail; re-export via `tools/build-assets.mjs`.
 2. World: landmarks from the script (giant refinery spires, overpass), denser city dressing, more dramatic sky.
 3. More cinematic mech walk/run (consider pro animation clips) and keep cockpit mode (V) polished.
 4. Recover FPS toward 55-60 (p95 spikes ~38 ms).

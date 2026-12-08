@@ -60,7 +60,7 @@ async function boot() {
   const level = new Level(assets, fx);
   level.build();
   scene.add(level.group);
-  const scatter = createScatter(level);
+  const scatter = createScatter(level, assets);
   scene.add(scatter.group);
   fx.onDistantBoom = (p) => audio.play('explosion', { pos: p, volume: 0.9, rate: 0.55, range: 260 });
   const embers = { pos: new THREE.Vector3() };
@@ -164,7 +164,7 @@ async function boot() {
     if (e.code === 'KeyP' && playing) setEl.classList.contains('hidden') ? openSettings() : closeSettings();
   });
 
-  if (input.qa) (window as unknown as Record<string, unknown>).__qa = { g, player, mission, startGame, fx, THREE };
+  if (input.qa) (window as unknown as Record<string, unknown>).__qa = { g, player, mission, startGame, fx, THREE, heightAt };
   const autopilot = dbg.has('autopilot') || dbg.has('record') ? new Autopilot(g, player, mission, () => hud.getWaypoint()) : null;
   const recording = dbg.has('record');
   const recEvents: { t: number; name: string; idx: number; vol: number; rate: number }[] = [];
