@@ -189,7 +189,7 @@ async function boot() {
     fx.ambient(dt, player.pos);
     const nowSec = performance.now() / 1000;
     scatter.update(nowSec);
-    level.update(nowSec, playing ? hud.getWaypoint() : null);
+    level.update(nowSec, playing ? hud.getWaypoint() : null, renderer.camera.position);
     fx.update(dt, renderer.camera.position);
     lights.follow(player.pos);
     audio.setListener(renderer.camera.position);
@@ -217,7 +217,7 @@ async function boot() {
       hud.update(rawDt, {
         armor: player.armor / PLAYER.armor, heat: player.heat, fuel: player.fuel / PLAYER.jetFuel,
         missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd), shutdown: player.shutdown > 0,
-        yaw: player.rig.yaw, legYaw: player.legYaw, camera: renderer.camera, playerPos: player.pos, lock, blips,
+        yaw: player.rig.yaw, legYaw: player.legYaw, camera: renderer.camera, playerPos: player.pos, lock, blips, onTarget: player.aimAssist,
       });
     }
     player.body.setVisible(!inCockpit);

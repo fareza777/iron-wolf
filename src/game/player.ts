@@ -38,6 +38,7 @@ export class Player implements Damageable {
   lockTarget: Damageable | null = null;
   lockProgress = 0;
   readonly aimPoint = new THREE.Vector3();
+  aimAssist = false;
   private engine?: { set: (v: number, r?: number) => void; stop: () => void };
   private jet?: { set: (v: number, r?: number) => void; stop: () => void };
   onDamaged?: (amount: number, relAngle?: number) => void;
@@ -173,11 +174,7 @@ export class Player implements Damageable {
     const jetting = canAct && inp.down('Space') && this.fuel > 0;
     if (jetting) {
       this.vy += PLAYER.jetForce * dt; this.fuel = Math.max(0, this.fuel - 32 * dt); this.heat += 9 * dt; this.grounded = false;
-      for (const s of ['L_Foot', 'R_Foot']) {
-        const p = this.body.boneWorld(s, new THREE.Vector3());
-        g.fx.fire.spawn({ pos: p, vel: new THREE.Vector3(0, -22, 0), life: 0.18, size: 2.2, sizeEnd: 0.8, color: 0x9fd8ff, colorEnd: 0xff7a30, alpha: 1.5, alphaEnd: 0 });
-        g.fx.smoke.spawn({ pos: p.setY(p.y - 2), vel: new THREE.Vector3((Math.random() - 0.5) * 3, -6, (Math.random() - 0.5) * 3), life: 1.6, size: 2, sizeEnd: 7, color: 0x8a8278, alpha: 0.5, alphaEnd: 0, drag: 1.5, fadeIn: 0.05 });
-      }
+      this.jetBlast(dt);
     } else if (this.grounded) this.fuel = Math.min(PLAYER.jetFuel, this.fuel + 18 * dt);
     this.jet?.set(jetting ? 0.5 : 0, 1);
     this.vy -= PLAYER.gravity * dt;
@@ -202,13 +199,12 @@ export class Player implements Damageable {
       this.legYaw = wrap(this.legYaw + over);
       twist -= over;
     }
-    this.body.torsoYaw += (twist - this.body.torsoYaw) * Math.min(1, dt * 7);
+    this.body.torsoYaw += (twist - this.body.torsoYaw) * Math.min(1, dt * 11);
     const speed = Math.hypot(this.vel.x, this.vel.z);
     this.body.setLocomotion(this.grounded ? speed : 0, PLAYER.walkSpeed, PLAYER.runSpeed, dt);
     this.syncBody();
     this.body.setMotion(this.vel, this.grounded);
     this.body.setJetting(jetting);
-    this.body.rig.aimPitch = this.controllable ? rig.pitch : 0;
     this.body.update(dt);
     this.engine?.set(0.14 + speed / PLAYER.runSpeed * 0.16, 0.85 + speed / PLAYER.runSpeed * 0.35);
 
@@ -216,7 +212,27 @@ export class Player implements Damageable {
     const origin = new THREE.Vector3(), dir = new THREE.Vector3();
     rig.crosshairRay(origin, dir);
     const hit = this.proj.raycast(origin.addScaledVector(dir, this.body.height * 1.9), dir, 700, 'player');
-    this.aimPoint.copy(hit ? hit.point : origin.clone().addScaledVector(dir, 700));
+    const want = hit ? hit.point.clone() : origin.clone().addScaledVector(dir, 700);
+    // light aim assist: an enemy within ~2.5 degrees of the reticle (and not behind cover) pulls the aim to its centre
+    let best = 0.045, bestC: THREE.Vector3 | null = null;
+    const wantD = want.distanceTo(origin);
+    for (const t of g.targets) {
+      if (!t.alive || t.team === 'player') continue;
+      const c = t.center(new THREE.Vector3());
+      const v = c.clone().sub(origin), along = v.dot(dir);
+      if (along < 5 || along > 520 || along > wantD + t.radius * 2) continue;
+      const ang = (v.addScaledVector(dir, -along).length() - t.radius * 0.6) / along;
+      if (ang < best) { best = ang; bestC = c; }
+    }
+    if (bestC) want.copy(bestC);
+    // smooth the convergence point so shots never snap between near and far surfaces
+    const jump = want.distanceTo(this.aimPoint);
+    this.aimPoint.lerp(want, jump > 120 ? 0.5 : 1 - Math.exp(-dt * 30));
+    this.aimAssist = !!bestC;
+    // weapon arms track the aim point (yaw and pitch) while the torso catches up
+    const ad = this.aimPoint.clone().sub(this.body.boneWorld('Spine02', new THREE.Vector3()));
+    this.body.rig.aimYaw = wrap(Math.atan2(ad.x, ad.z) - (this.legYaw + this.body.torsoYaw));
+    this.body.rig.aimPitch = this.controllable ? Math.atan2(ad.y, Math.hypot(ad.x, ad.z)) : 0;
     this.updateLock(origin, dir, dt);
 
     // --- weapons & heat
@@ -264,6 +280,31 @@ export class Player implements Damageable {
     }
     g.audio.play('step', { volume: 1.2, rate: 0.75 });
     g.audio.play('explosion', { volume: 0.25 * k, rate: 0.6 });
+  }
+
+  private blastT = 0;
+  /** Jump-jet exhaust: heat embers and smoke from the nozzles, a dust blast rolling out along the ground when low. */
+  private jetBlast(dt: number) {
+    const g = this.g, h = this.body.height;
+    for (const s of ['L_Foot', 'R_Foot']) {
+      const p = this.body.boneWorld(s, new THREE.Vector3());
+      g.fx.glow.spawn({ pos: p.clone().setY(p.y - h * 0.07), life: 0.05, size: 3.2 + Math.random(), color: 0x7fb8ff, alpha: 1.4, alphaEnd: 0 });
+      p.y -= h * 0.25;
+      if (Math.random() < dt * 30) g.fx.smoke.spawn({ pos: p, vel: new THREE.Vector3((Math.random() - 0.5) * 3, -9, (Math.random() - 0.5) * 3).addScaledVector(this.vel, 0.3), life: 1.4, size: 1.6, sizeEnd: 6, color: 0x6e665e, alpha: 0.35, alphaEnd: 0, drag: 1.6, fadeIn: 0.06 });
+      if (Math.random() < dt * 40) g.fx.sparks.spawn({ pos: p, vel: new THREE.Vector3((Math.random() - 0.5) * 8, -20 - Math.random() * 12, (Math.random() - 0.5) * 8), life: 0.35, size: 0.12, color: 0xffd8a0, colorEnd: 0xff5010, alpha: 2, alphaEnd: 0, gravity: 10, stretch: 0.05, drag: 0.5 });
+    }
+    const gh = heightAt(this.pos.x, this.pos.z), alt = this.pos.y - gh;
+    if (alt < 16) {
+      const k = 1 - alt / 16;
+      for (let i = 0; i < 3; i++) {
+        if (Math.random() > k * dt * 40) continue;
+        const a = Math.random() * Math.PI * 2;
+        const gp = new THREE.Vector3(this.pos.x + Math.cos(a) * 2, gh + 0.4, this.pos.z + Math.sin(a) * 2);
+        g.fx.dust.spawn({ pos: gp, vel: new THREE.Vector3(Math.cos(a) * 22 * k, 1.5, Math.sin(a) * 22 * k), life: 1.4, size: 2, sizeEnd: 8, color: 0x7d6a54, alpha: 0.45 * k, alphaEnd: 0, drag: 2.4, fadeIn: 0.04 });
+      }
+      this.blastT -= dt;
+      if (this.blastT <= 0) { g.fx.flash(new THREE.Vector3(this.pos.x, gh + 1.5, this.pos.z), 90 * k, 0.12, 0x9fd0ff); this.blastT = 0.09; }
+    }
   }
 
   private fireCannon() {

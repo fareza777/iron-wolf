@@ -131,3 +131,23 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font
 
 /* cockpit view: the MFDs carry radar, status and weapons */
 #hud.in-cockpit #radar, #hud.in-cockpit #status, #hud.in-cockpit #weapons { opacity: 0; }
+
+/* screen-space objective marker (clamps to the screen edge with an arrow when off-screen) */
+#obj-marker { position: absolute; width: 0; height: 0; pointer-events: none; transition: opacity .3s; }
+#obj-marker svg { position: absolute; left: -20px; top: -20px; overflow: visible; filter: drop-shadow(0 0 6px rgba(127,227,255,.8)); animation: ombob 1.6s ease-in-out infinite alternate; }
+.om-o { fill: rgba(10,30,40,.35); stroke: #7fe3ff; stroke-width: 2; }
+.om-i { fill: #dff8ff; }
+#obj-label, #obj-dist { position: absolute; left: -60px; width: 120px; text-align: center; font-family: Rajdhani, sans-serif; font-weight: 700; letter-spacing: .2em; text-shadow: 0 1px 4px #000; }
+#obj-label { top: 24px; font-size: 11px; color: #7fe3ff; }
+#obj-dist { top: 38px; font-size: 14px; color: #fff; }
+.om-arrow { position: absolute; left: -9px; top: -9px; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 13px solid #7fe3ff; display: none; transform-origin: 9px 9px; }
+#obj-marker.edge .om-arrow { display: block; }
+#obj-marker.edge #obj-label { display: none; }
+#hud.cinematic #obj-marker { opacity: 0; }
+@keyframes ombob { from { transform: translateY(-2px); } to { transform: translateY(3px); } }
+/* reticle tightens and turns hostile-red when the aim assist has a target under it */
+#crosshair .ch-ring, #crosshair .ch-dot { transition: transform .12s ease-out, border-color .12s, background .12s; }
+#crosshair.on-target .ch-ring { transform: scale(.78); border-color: rgba(255,65,48,.85); }
+#crosshair.on-target .ch-ring::before, #crosshair.on-target .ch-ring::after { background: var(--red); box-shadow: 0 64px 0 var(--red); }
+#crosshair.on-target .ch-ring::after { box-shadow: 64px 0 0 var(--red); }
+#crosshair.on-target .ch-dot { background: #fff; box-shadow: 0 0 6px var(--red); }

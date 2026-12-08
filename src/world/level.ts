@@ -3,6 +3,7 @@ import type { Assets, ModelName } from '../core/assets';
 import type { Effects } from '../vfx/effects';
 import { heightAt } from './terrain';
 import { rng } from '../core/noise';
+import { createObjectiveMarker } from '../vfx/objective';
 
 export interface Collider { x: number; z: number; hx: number; hz: number; c: number; s: number; top: number; base: number }
 
@@ -69,19 +70,18 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
 }
 
 /** Procedural Blender city kit (models/buildings.glb, tools/blender/gen_buildings.py): real metres, origin at ground centre. */
-export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c'] as const;
-export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass'] as const;
+export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c', 'bld_block_c', 'bld_shops'] as const;
+export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass', 'lm_hall'] as const;
 export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number];
 export type PropName = ModelName | KitName;
 const isKit = (n: PropName): n is KitName => (KIT as readonly string[]).includes(n) || (LANDMARKS as readonly string[]).includes(n);
 /** Building footprints (x along the facade, z depth) without the rubble mounds baked into the kit meshes. */
 const KIT_FOOT: Record<KitName, [number, number]> = {
-  bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4],
+  bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4], bld_block_c: [16.5, 16], bld_shops: [32, 10], lm_hall: [48, 26],
   lm_spire: [30, 30], lm_tank: [19, 19], lm_tank_broken: [19, 19], lm_piperack: [44, 5.2], lm_overpass: [120, 14],
 };
 
 const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?: number; shadow?: boolean }>> = {
-  factory_ruin: { size: 46, sink: 0.7, shadow: true },
   highway_ruin: { size: 36, sink: 0.6, shadow: true },
   container: { size: 11.5, sink: 0.15, shadow: true },
   wrecked_car: { size: 4.5, sink: 0.12, shadow: false },
@@ -92,6 +92,9 @@ const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?:
   bld_block_a: { size: 1, sink: 0.25, shadow: true },
   bld_block_b: { size: 1, sink: 0.25, shadow: true },
   bld_tower_c: { size: 1, sink: 0.25, shadow: true },
+  bld_block_c: { size: 1, sink: 0.25, shadow: true },
+  bld_shops: { size: 1, sink: 0.25, shadow: true },
+  lm_hall: { size: 1, sink: 0.25, shadow: true },
   lm_spire: { size: 1, sink: 0.3, shadow: true },
   lm_tank: { size: 1, sink: 0.3, shadow: true },
   lm_tank_broken: { size: 1, sink: 0.3, shadow: true },
@@ -100,7 +103,6 @@ const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?:
 };
 
 const PALETTES: Partial<Record<PropName, number[]>> = {
-  factory_ruin: [0xa59688, 0x8c8279, 0x9b8e80],
   highway_ruin: [0x9a9288, 0x888179],
   container: [0xc46438, 0x456078, 0x5c6e4e, 0x8d4a3a, 0x9c8248],
   wrecked_car: [0xb4a494, 0x8c827a, 0x9c7264],
@@ -111,6 +113,9 @@ const PALETTES: Partial<Record<PropName, number[]>> = {
   bld_block_a: [0x9c978f, 0x928d86, 0xa39b90, 0x8a8681],
   bld_block_b: [0xa39b93, 0x968f88],
   bld_tower_c: [0x9a958e, 0x8f8a84],
+  bld_block_c: [0xa8a29a, 0x9d9890, 0xb0a596],
+  bld_shops: [0xa49d95, 0x9a938b],
+  lm_hall: [0xa39d96, 0x958f88],
 };
 
 interface Placement { mat: THREE.Matrix4; color: number; base: number; cast: boolean }
@@ -121,6 +126,7 @@ export class Level {
   readonly colliders: Collider[] = [];
   private beacons: THREE.MeshBasicMaterial[] = [];
   private waypointMesh?: THREE.Group;
+  private objective?: ReturnType<typeof createObjectiveMarker>;
   private batches = new Map<PropName, Placement[]>();
   private meta = new Map<PropName, Meta>();
 
@@ -310,8 +316,8 @@ export class Level {
     z1Buildings.forEach(([x, z, yaw], i) => this.placeBlock(x, z, yaw, i));
 
     // === ZONE 2: INDUSTRIAL REFINERY DISTRICT (z: 95 -> -105) ===
-    this.place('factory_ruin', -62, 35, 1.45, 0.95);
-    this.place('factory_ruin', 68, -25, -1.55, 1.05);
+    this.place('lm_hall', -64, 35, 1.45);
+    this.place('lm_hall', 70, -25, -1.55);
     this.place('highway_ruin', -34, -40, 2.2, 1.15);
     this.place('mech_wreck', 38, 20, 0.4);
     this.place('tank_wreck', -32, -15, 2.3);
@@ -332,8 +338,8 @@ export class Level {
     // Open circular combat bowl with 6 spaced cover clusters and dramatic landmarks framing the horizon!
     this.addCommsTower(22, -290, 58);
     this.addCommsTower(-55, -260, 44);
-    this.place('factory_ruin', 92, -225, -0.45, 1.05);
-    this.place('factory_ruin', -52, -205, 1.15, 0.95);
+    this.place('lm_hall', 94, -225, -0.45);
+    this.place('lm_hall', -54, -205, 1.15);
     this.place('highway_ruin', -16, -150, 1.9, 1.15);
     // 6 tactical cover pieces arranged cleanly around the boss arena
     this.place('container', -14, -205, 0.6);
@@ -352,6 +358,10 @@ export class Level {
     for (const [x, z, yaw] of [[-13, 255, Math.PI / 2], [13, 215, -Math.PI / 2], [-13, 165, Math.PI / 2], [15, 105, -Math.PI / 2], [-11, 45, Math.PI / 2], [23, -15, -Math.PI / 2], [3, -75, Math.PI / 2], [33, -135, -Math.PI / 2]]) {
       this.addStreetlight(x, z, yaw);
     }
+
+    // Second row of blocks behind the avenue frontage so the city reads dense from the street
+    const back: [number, number][] = [[-86, 240], [88, 225], [-92, 170], [90, 150], [-84, 95], [86, 60], [-90, -110], [92, -120], [-80, -250], [-24, -330]];
+    back.forEach(([x, z], i) => this.placeBlock(x, z, i * 1.7, i + 3));
 
     // Kessel Refinery: colossal water-pump spires with tank farms and pipe racks (story landmark, visible from the whole valley)
     this.place('lm_spire', -122, 18, 0.3);
@@ -381,22 +391,14 @@ export class Level {
     const columns: [number, number, number][] = [[-230, 80, 1.8], [240, -50, 2.0], [-160, -320, 2.0], [210, -290, 1.9], [250, 170, 1.6]];
     for (const [x, z, s] of columns) this.fx.addSmokeColumn(new THREE.Vector3(x, heightAt(x, z), z), s);
 
-    // Holographic objective waypoint beacon
-    const wp = new THREE.Group();
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(4.5, 5.4, 32).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb547).multiplyScalar(2.2), side: THREE.DoubleSide, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false }),
-    );
-    const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.35, 1.2, 65, 12, 1, true).translate(0, 32.5, 0),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb547).multiplyScalar(1.6), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
-    );
-    wp.add(ring, beam); wp.visible = false;
+    // Holographic objective marker (ground rings + soft column; the HUD draws the screen-space marker)
+    this.objective = createObjectiveMarker();
+    const wp = this.objective.group;
     this.waypointMesh = wp;
     this.group.add(wp);
   }
 
-  update(t: number, waypoint: THREE.Vector3 | null) {
+  update(t: number, waypoint: THREE.Vector3 | null, camPos?: THREE.Vector3) {
     // Blink aviation beacons on comms towers
     const pulse = Math.sin(t * 3.2) > 0.35 ? 3.8 : 0.35;
     for (const m of this.beacons) m.color.setRGB(1.0 * pulse, 0.15 * pulse, 0.08 * pulse);
@@ -404,7 +406,7 @@ export class Level {
       this.waypointMesh.visible = !!waypoint;
       if (waypoint) {
         this.waypointMesh.position.set(waypoint.x, heightAt(waypoint.x, waypoint.z) + 0.35, waypoint.z);
-        this.waypointMesh.rotation.y = t * 0.8;
+        if (camPos) this.objective?.update(t, camPos);
       }
     }
   }

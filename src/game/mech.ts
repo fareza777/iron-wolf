@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { repairTripoTexture } from '../world/level';
 import { MechRig } from './procedural';
+import { JetPlumes } from '../vfx/jet';
 
 /** Skinned, mechanically animated battlemech body shared by player, scouts and boss. */
 export class MechBody {
@@ -25,6 +26,10 @@ export class MechBody {
   private runSpeed = 14;
   private jetMat?: THREE.MeshBasicMaterial;
   private visorMat?: THREE.MeshBasicMaterial;
+  private plumes = new JetPlumes(4);
+  private jetOn = false;
+  private _n = new THREE.Vector3();
+  private _d = new THREE.Vector3();
 
   constructor(gltf: GLTF, height: number, opts: { tint?: number; visorColor?: number; friendly?: boolean } = {}) {
     this.model = cloneSkinned(gltf.scene);
@@ -81,6 +86,7 @@ export class MechBody {
     this.rig.onStep = (p) => this.onFootstep?.(p);
 
     this.attachGlows(opts.visorColor ?? (opts.friendly ? 0x6ce8ff : 0xff2a1a), s);
+    this.root.add(this.plumes.group);
   }
 
   /** Attach subtle HDR emissive accents (visor glow + rear thruster cores) sized cleanly to the skeleton. */
@@ -106,6 +112,7 @@ export class MechBody {
   }
 
   setJetting(on: boolean) {
+    this.jetOn = on;
     if (!this.jetMat) return;
     if (on) this.jetMat.color.set(0x7fe8ff).multiplyScalar(3.5);
     else this.jetMat.color.set(0xff8a30).multiplyScalar(1.2);
@@ -157,6 +164,7 @@ export class MechBody {
     } else {
       this.rig.update(dt, this.vel, this.grounded, this.torsoYaw, this.runSpeed);
     }
+    this.updatePlumes(dt);
     if (this.flashT > 0) {
       this.flashT = Math.max(0, this.flashT - dt * 6);
       for (const m of this.mats) {
@@ -166,7 +174,29 @@ export class MechBody {
     }
   }
 
-  setVisible(v: boolean) { this.model.visible = v; }
+  /** Foot and back-vent jump-jet plumes, raked back against the direction of travel. */
+  private updatePlumes(dt: number) {
+    this.plumes.update(dt, this.jetOn ? 1 : 0);
+    if (!this.plumes.group.visible) return;
+    const h = this.height;
+    const rake = this._d.set(-this.vel.x * 0.025, -1, -this.vel.z * 0.025).normalize();
+    ['L_Foot', 'R_Foot'].forEach((b, i) => {
+      this.boneWorld(b, this._n); this._n.y -= h * 0.06;
+      this.plumes.set(i, this._n, rake, h * 0.075, h * 0.55);
+    });
+    const back = this.bones.get('Spine02');
+    if (back) {
+      const yaw = this.root.rotation.y + this.torsoYaw;
+      const bk = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      for (const [i, side] of [[2, -1], [3, 1]] as [number, number][]) {
+        back.getWorldPosition(this._n);
+        this._n.addScaledVector(bk, h * 0.11).add(new THREE.Vector3(Math.cos(yaw) * side * h * 0.075, h * 0.02, -Math.sin(yaw) * side * h * 0.075));
+        this.plumes.set(i, this._n, bk.clone().multiplyScalar(0.55).add(rake).normalize(), h * 0.05, h * 0.38);
+      }
+    }
+  }
+
+  setVisible(v: boolean) { this.model.visible = v; this.plumes.group.visible = v && this.plumes.thrust > 0.02; }
 
   darken() {
     for (const m of this.mats) { m.color.multiplyScalar(0.22); m.roughness = 1; }

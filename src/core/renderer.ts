@@ -11,7 +11,9 @@ class SanitizeEffect extends Effect {
   constructor() {
     super('Sanitize', /* glsl */ `void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
       vec3 c = inputColor.rgb;
-      outputColor = vec4(any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : min(c, vec3(512.0)), 1.0);
+      // NaN/Inf guard on the exponent bits (shaders must still avoid pow/atan domain errors themselves)
+      bool bad = any(equal(floatBitsToUint(c) & uvec3(0x7f800000u), uvec3(0x7f800000u)));
+      outputColor = vec4(bad ? vec3(0.0) : clamp(c, vec3(0.0), vec3(512.0)), 1.0);
     }`);
   }
 }

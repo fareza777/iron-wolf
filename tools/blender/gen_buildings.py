@@ -16,7 +16,8 @@ bpy.ops.wm.read_homefile(use_empty=True)
 sc = bpy.context.scene
 
 # ---------------------------------------------------------------- materials
-TILE = {'panel': 2.6, 'brick': 1.6, 'concrete': 2.2, 'shutter': 2.2, 'dark': 2.0, 'fire': 2.0, 'metal': 2.5, 'paint': 3.0, 'beacon': 1.0}
+TILE = {'panel': 2.6, 'brick': 1.6, 'concrete': 2.2, 'shutter': 2.2, 'dark': 2.0, 'fire': 2.0, 'metal': 2.5, 'paint': 3.0, 'beacon': 1.0,
+        'plaster': 2.4, 'corr': 2.6, 'neon_c': 1.0, 'neon_r': 1.0, 'neon_a': 1.0}
 # interior / glass / frames / rebar share one dark material: fewer draw calls per building
 ALIAS = {'interior': 'dark', 'glass': 'dark', 'frame': 'dark', 'rebar': 'dark'}
 SLOTS = list(TILE)
@@ -54,6 +55,11 @@ BASE = {
     'metal': pbr('bld_metal', 'rusty_metal_02'),
     'paint': pbr('bld_paint', 'green_metal_rust'),
     'beacon': plain('bld_beacon', (0.2, 0.0, 0.0), 1.0, 0.0, ((1.0, 0.08, 0.04), 14.0)),
+    'plaster': pbr('bld_plaster', 'painted_plaster_wall'),
+    'corr': pbr('bld_corr', 'factory_wall'),
+    'neon_c': plain('bld_neon_c', (0.0, 0.05, 0.08), 0.4, 0.0, ((0.25, 0.9, 1.0), 9.0)),
+    'neon_r': plain('bld_neon_r', (0.08, 0.0, 0.0), 0.4, 0.0, ((1.0, 0.12, 0.2), 9.0)),
+    'neon_a': plain('bld_neon_a', (0.08, 0.04, 0.0), 0.4, 0.0, ((1.0, 0.6, 0.15), 8.0)),
 }
 
 # ---------------------------------------------------------------- mesh builder
@@ -228,7 +234,7 @@ def slab_grid(B, W, D, nu, nd, z, thick, mat='concrete', drop=True):
 def build_block(name, kind, bays, bw, D, floors, fh, blasts, seed, shop=False, balconies=False, end_windows=0):
     B = Builder(name, blasts, seed)
     W = bays * bw; plinth = 0.9 if kind == 'panel' else 0.5
-    wall = 'panel' if kind == 'panel' else 'brick'
+    wall = {'panel': 'panel', 'brick': 'brick', 'plaster': 'plaster'}[kind]
     t = 0.3 if kind == 'panel' else 0.38
     top = plinth + floors * fh
     B.box((-W / 2 - 0.05, -D / 2 - 0.05, -1.5), (W / 2 + 0.05, D / 2 + 0.05, plinth), 'concrete', keep=True)
@@ -259,11 +265,18 @@ def build_block(name, kind, bays, bw, D, floors, fh, blasts, seed, shop=False, b
                 st = pick_window(B)
                 if st == 'fire': B.extra_scorch.append((c + Vector((0, 0, wh * 0.9)), 2.6, 0.8))
                 window(B, side, W, D, uc, ww, z0 + sh, wh, t, st)
+                if not door:
+                    side_box(B, side, W, D, uc - ww / 2 - 0.1, uc + ww / 2 + 0.1, -0.14, 0.04, z0 + sh - 0.09, z0 + sh, 'concrete', inner_mat=False)
+                    if kind != 'brick': side_box(B, side, W, D, uc - ww / 2 - 0.06, uc + ww / 2 + 0.06, -0.06, 0.02, z0 + sh + wh, z0 + sh + wh + 0.08, 'concrete', inner_mat=False)
+                    if f > 0 and B.R.random() < 0.14:
+                        ax = uc + ww / 2 + 0.12
+                        side_box(B, side, W, D, ax, ax + 0.75, -0.55, 0.0, z0 + sh + 0.05, z0 + sh + 0.6, 'metal', inner_mat=False)
+                        side_quad(B, side, W, D, ax + 0.06, ax + 0.69, -0.56, z0 + sh + 0.1, z0 + sh + 0.55, 'dark')
                 if door and not B.gone(c + Vector((0, -0.7 if side == 'front' else 0.7, 0)), 0.1):
                     sgn = -1 if side == 'front' else 1
                     yb = D / 2 * sgn
                     B.box((u0 + 0.15, min(yb, yb + sgn * 1.15), z0 - 0.16), (u1 - 0.15, max(yb, yb + sgn * 1.15), z0), 'concrete')
-                    B.box((u0 + 0.15, min(yb + sgn * 1.05, yb + sgn * 1.15), z0), (u1 - 0.15, max(yb + sgn * 1.05, yb + sgn * 1.15), z0 + 1.0), wall, pvar=pv * 0.95)
+                    B.box((u0 + 0.15, min(yb + sgn * 1.05, yb + sgn * 1.15), z0), (u1 - 0.15, max(yb + sgn * 1.05, yb + sgn * 1.15), z0 + 1.0), 'paint' if (i + f) % 4 == 1 else wall, pvar=pv * 0.95)
                     for ux in (u0 + 0.15, u1 - 0.23):
                         B.box((ux, min(yb, yb + sgn * 1.1), z0), (ux + 0.08, max(yb, yb + sgn * 1.1), z0 + 1.0), wall, pvar=pv * 0.95)
         # gable ends: solid panels with a few stairwell windows
@@ -306,6 +319,23 @@ def build_block(name, kind, bays, bw, D, floors, fh, blasts, seed, shop=False, b
         x, y = B.R.uniform(-W / 3, W / 3), B.R.uniform(-D / 4, D / 4); h = B.R.uniform(3, 6)
         B.box((x - 0.04, y - 0.04, top), (x + 0.04, y + 0.04, top + h), 'frame')
         B.box((x - 0.6, y - 0.03, top + h * 0.8), (x + 0.6, y + 0.03, top + h * 0.8 + 0.05), 'frame')
+    # rain downpipes on the long facades
+    for side, y in (('front', -D / 2 - 0.16), ('back', D / 2 + 0.16)):
+        for i in range(0, bays + 1, 3):
+            x = -W / 2 + i * bw + (0.12 if i == 0 else -0.12 if i == bays else 0)
+            if not B.gone(Vector((x, y, top * 0.5)), 0.0): cyl(B, 0.09, 0.09, 0.3, top + 0.4, 8, 'metal', xf=Matrix.Translation((x, y, 0)))
+    # roof clutter: water tank on stilts, vents, a billboard frame with neon trim on the bigger blocks
+    tx, ty = W * 0.3, -D * 0.15
+    if not B.gone(Vector((tx, ty, top + 3)), 0.0):
+        for dx in (-0.9, 0.9):
+            for dy in (-0.9, 0.9): B.box((tx + dx - 0.08, ty + dy - 0.08, top), (tx + dx + 0.08, ty + dy + 0.08, top + 2.2), 'metal')
+        cyl(B, 1.3, 1.3, top + 2.2, top + 4.2, 12, 'paint', xf=Matrix.Translation((tx, ty, 0)))
+    if floors >= 5 and not B.gone(Vector((-W * 0.2, 0, top + 4)), 0.0):
+        bx0, bx1 = -W * 0.2 - 4, -W * 0.2 + 4
+        for x in (bx0 + 0.5, bx1 - 0.5): B.box((x - 0.12, -0.12, top), (x + 0.12, 0.12, top + 6), 'metal')
+        B.box((bx0, -0.08, top + 2.6), (bx1, 0.08, top + 6.2), 'paint')
+        neon = B.R.choice(['neon_c', 'neon_r', 'neon_a'])
+        for z in (top + 2.55, top + 6.25): B.box((bx0, -0.16, z - 0.05), (bx1, -0.08, z + 0.05), neon)
     # entrance canopies on the back (courtyard) side, shop sign band on shop blocks
     for i in range(1, bays, 3):
         uc = -W / 2 + (i + 0.5) * bw
@@ -314,6 +344,13 @@ def build_block(name, kind, bays, bw, D, floors, fh, blasts, seed, shop=False, b
         for i in range(0, bays, 2):
             u0 = -W / 2 + i * bw + 0.3
             B.box((u0, -D / 2 - 0.25, plinth + 3.1), (u0 + bw * 2 - 0.6, -D / 2, plinth + 3.9), 'frame')
+            neon = ['neon_c', 'neon_r', 'neon_a'][(i // 2) % 3]
+            if not B.gone(Vector((u0 + bw, -D / 2, plinth + 3.5)), 0.0):
+                B.box((u0 + 0.2, -D / 2 - 0.32, plinth + 3.25), (u0 + bw * 2 - 0.8, -D / 2 - 0.26, plinth + 3.33), neon, keep=True)
+                B.box((u0 + 0.2, -D / 2 - 0.32, plinth + 3.67), (u0 + bw * 2 - 0.8, -D / 2 - 0.26, plinth + 3.75), neon, keep=True)
+                # vertical blade sign
+                B.box((u0 + 0.1, -D / 2 - 1.3, plinth + 4.2), (u0 + 0.25, -D / 2 - 0.1, plinth + 7.0), 'paint', keep=True)
+                B.box((u0 + 0.06, -D / 2 - 1.34, plinth + 4.2), (u0 + 0.29, -D / 2 - 1.28, plinth + 7.0), neon, keep=True)
             xf = Matrix.Translation((0, -D / 2, plinth + 3.05)) @ Matrix.Rotation(-0.35, 4, 'X')
             B.box((u0, -1.6, -0.04), (u0 + bw * 2 - 0.6, 0, 0.04), 'shutter', xf=xf)
     for bc, br in blasts:
@@ -530,6 +567,78 @@ defs += [
     ('lm_tank_broken', lambda: build_tank('lm_tank_broken', 62, broken=True)),
     ('lm_piperack', lambda: build_piperack('lm_piperack', 71)),
     ('lm_overpass', lambda: build_overpass('lm_overpass', 81)),
+]
+
+def build_hall(name, seed, L=48.0, Wd=26.0, H=13.0):
+    """Steel portal-frame factory hall: corrugated cladding, clerestory glazing, gable roof with torn sheets, loading
+    doors, a brick chimney, external pipe run and a gantry crane beam inside."""
+    B = Builder(name, [(Vector((10, 4, H + 2)), Vector((9, 8, 5))), (Vector((-17, -Wd / 2, 5)), Vector((4, 2, 4)))], seed)
+    ridge = H + Wd * 0.22
+    B.box((-L / 2 - 0.4, -Wd / 2 - 0.4, -1.5), (L / 2 + 0.4, Wd / 2 + 0.4, 0.35), 'concrete', keep=True)
+    B.box((-L / 2 + 0.3, -Wd / 2 + 0.3, 0.35), (L / 2 - 0.3, Wd / 2 - 0.3, 0.4), 'dark', keep=True)
+    n = int(L // 6)
+    for k in range(n + 1):
+        x = -L / 2 + k * L / n
+        for y in (-Wd / 2, Wd / 2):
+            B.box((x - 0.25, y - 0.25, 0.35), (x + 0.25, y + 0.25, H), 'paint')
+        for sgn in (-1, 1):  # rafters to the ridge
+            beam(B, (x, sgn * Wd / 2, H), (x, 0, ridge), 0.45, 'paint', keep=False)
+        if 0 < k < n and k % 2 == 0:
+            B.box((x - 0.2, -Wd / 2, H - 1.1), (x + 0.2, Wd / 2, H - 0.8), 'metal')  # tie beam
+    for k in range(n):
+        x0, x1 = -L / 2 + k * L / n + 0.25, -L / 2 + (k + 1) * L / n - 0.25
+        for side in ('front', 'back'):
+            side_box(B, side, L, Wd, x0, x1, -0.05, 0.12, 0.4, H * 0.62, 'corr', inner_mat=True)
+            st = B.R.random()
+            if st < 0.55:
+                side_quad(B, side, L, Wd, x0 + 0.1, x1 - 0.1, 0.06, H * 0.64, H * 0.9, 'glass')
+            side_box(B, side, L, Wd, x0, x1, -0.05, 0.12, H * 0.9, H, 'corr', inner_mat=True)
+            for m in range(1, 4):  # glazing bars
+                xm = x0 + (x1 - x0) * m / 4
+                side_box(B, side, L, Wd, xm - 0.05, xm + 0.05, -0.02, 0.06, H * 0.62, H * 0.9, 'metal', inner_mat=False)
+        # roof sheets, some torn away
+        for sgn in (-1, 1):
+            if B.R.random() < 0.18: continue
+            p0 = Vector((x0, sgn * (Wd / 2 + 0.6), H - 0.15)); p1 = Vector((x0, 0, ridge + 0.1))
+            d = p1 - p0; ang = math.atan2(d.z, abs(d.y)) * (-sgn)
+            M = Matrix.Translation(((x0 + x1) / 2, (p0.y + p1.y) / 2, (p0.z + p1.z) / 2)) @ Matrix.Rotation(ang, 4, 'X')
+            B.box((-(x1 - x0) / 2 - 0.25, -d.length / 2, -0.06), ((x1 - x0) / 2 + 0.25, d.length / 2, 0.06), 'corr', xf=M)
+    # gable ends with big rolling doors
+    for side in ('left', 'right'):
+        for k in range(4):
+            u0 = -Wd / 2 + k * Wd / 4; u1 = u0 + Wd / 4
+            if k in (1, 2):
+                side_box(B, side, L, Wd, u0, u1, -0.05, 0.12, 7.0, H, 'corr', inner_mat=True)
+                side_box(B, side, L, Wd, u0 + 0.1, u1 - 0.1, 0.2, 0.3, 0.4 + (7.0 - 0.4) * B.R.uniform(0.3, 1.0), 7.0, 'shutter', inner_mat=False)
+            else:
+                side_box(B, side, L, Wd, u0, u1, -0.05, 0.12, 0.4, H, 'corr', inner_mat=True)
+        x = -L / 2 if side == 'left' else L / 2
+        for k in range(6):  # gable triangle infill
+            z0 = H + k * (ridge - H) / 6; w = Wd / 2 * (1 - k / 6)
+            B.box((x - 0.06, -w, z0), (x + 0.06, w, z0 + (ridge - H) / 6), 'corr')
+    # brick chimney, pipe run, gantry crane beam
+    cx, cy = L / 2 + 4, Wd / 2 - 3
+    cyl(B, 2.0, 1.4, -1, H + 16, 14, 'brick', xf=Matrix.Translation((cx, cy, 0)))
+    for z in (H + 6, H + 12): cyl(B, 1.75, 1.55, z, z + 0.5, 14, 'metal', xf=Matrix.Translation((cx, cy, 0)))
+    for y, r in ((-Wd / 2 - 1.2, 0.5), (-Wd / 2 - 2.2, 0.35)):
+        P = Matrix.Translation((-L / 2, y, 5.5)) @ Matrix.Rotation(math.pi / 2, 4, 'Y')
+        cyl(B, r, r, 0, L + 6, 10, 'metal', xf=P)
+    for k in range(0, n + 1, 2):
+        x = -L / 2 + k * L / n
+        B.box((x - 0.15, -Wd / 2 - 2.6, 0.35), (x + 0.15, -Wd / 2 - 0.8, 0.6), 'concrete')
+        B.box((x - 0.1, -Wd / 2 - 2.5, 0.6), (x + 0.1, -Wd / 2 - 0.9, 6.2), 'metal')
+    B.box((-L / 2 + 1, -0.6, H - 2.6), (L / 2 - 1, 0.6, H - 1.8), 'paint')
+    B.box((-4, -Wd / 2 + 1, H - 3.2), (-2.5, Wd / 2 - 1, H - 2.6), 'paint')
+    for bc, br in B.blasts:
+        B.mound(Vector((bc.x, max(-Wd / 2, min(Wd / 2, bc.y)), 0)), 4.5)
+    return B
+
+defs += [
+    ('bld_block_c', lambda: build_block('bld_block_c', 'plaster', 5, 3.3, 16, 12, 2.9,
+        [(V((-6, -8, 31)), V((6, 6, 7))), (V((7, 8, 14)), V((3, 3, 3)))], 91, balconies=True, end_windows=1)),
+    ('bld_shops', lambda: build_block('bld_shops', 'plaster', 8, 4.0, 10, 2, 3.4,
+        [(V((13, -2, 6)), V((5, 7, 5)))], 93, shop=True)),
+    ('lm_hall', lambda: build_hall('lm_hall', 95)),
 ]
 
 prefs = bpy.context.preferences.addons['cycles'].preferences

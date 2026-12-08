@@ -64,12 +64,34 @@ export class Hud {
   }
 
   setWaypoint(p: THREE.Vector3 | null) { this.waypoint = p; }
+
+  /** Diamond marker over the objective with distance; pinned to the screen edge (with a pointer) when off-screen. */
+  private updateObjective(cam: THREE.PerspectiveCamera, pos: THREE.Vector3) {
+    const el = $('obj-marker');
+    if (!this.waypoint) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    const p = this.waypoint.clone(); p.y += 16;
+    const v = p.clone().applyMatrix4(cam.matrixWorldInverse);
+    const behind = v.z > 0;
+    const ndc = p.clone().project(cam);
+    let x = ndc.x, y = ndc.y;
+    if (behind) { x = -x; y = -y; }
+    const m = 0.9;
+    const off = behind || Math.abs(x) > m || Math.abs(y) > m;
+    if (off) { const k = m / Math.max(Math.abs(x), Math.abs(y), 1e-3); x *= k; y *= k; }
+    el.classList.toggle('edge', off);
+    el.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`;
+    el.style.top = `${(-y * 0.5 + 0.5) * innerHeight}px`;
+    if (off) (el.querySelector('.om-arrow') as HTMLElement).style.transform = `rotate(${Math.atan2(x, y)}rad) translateY(-26px)`;
+    $('obj-dist').textContent = `${Math.round(Math.hypot(this.waypoint.x - pos.x, this.waypoint.z - pos.z))} M`;
+  }
   getWaypoint() { return this.waypoint; }
 
   update(dt: number, s: {
     armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; shutdown: boolean;
-    yaw: number; legYaw: number; camera: THREE.Camera; lock: LockInfo | null; playerPos: THREE.Vector3; blips: RadarBlip[];
+    yaw: number; legYaw: number; camera: THREE.Camera; lock: LockInfo | null; playerPos: THREE.Vector3; blips: RadarBlip[]; onTarget?: boolean;
   }) {
+    $('crosshair').classList.toggle('on-target', !!s.onTarget);
     ($('armor-fill') as HTMLElement).style.width = `${s.armor * 100}%`;
     ($('heat-fill') as HTMLElement).style.width = `${Math.min(1, s.heat / 100) * 100}%`;
     ($('jet-fill') as HTMLElement).style.width = `${s.fuel * 100}%`;
@@ -97,6 +119,7 @@ export class Hud {
       dirEl.style.transform = `rotate(${THREE.MathUtils.radToDeg(this.dmgDirAngle)}deg)`;
     } else dirEl.style.opacity = '0';
 
+    this.updateObjective(s.camera as THREE.PerspectiveCamera, s.playerPos);
     const lock = $('lock');
     if (s.lock) {
       const p = s.lock.pos.clone().project(s.camera);

@@ -50,6 +50,8 @@ export class MechRig {
   private soles: { foot: THREE.Bone; off: number }[] = [];
   private combat = 0;
   aimPitch = 0;
+  /** Horizontal angle from the torso's facing to the aim point (root space), used to swing the weapon arms. */
+  aimYaw = 0;
   onStep?: (pos: THREE.Vector3, leg: number) => void;
 
   constructor(
@@ -291,6 +293,8 @@ export class MechRig {
       const ready = THREE.MathUtils.smoothstep(this.combat, 0, 0.6);
       rotateInRootSpace(this.root, upper, torsoRight, -aimP * 0.35 - ready * 0.5 + recoil * 0.2 + swing * (1 - ready));
       rotateInRootSpace(this.root, fore, torsoRight, -0.1 - aimP * 0.2 - ready * 0.45 + recoil * 0.12);
+      // swing the gun arm toward the aim while the torso turret catches up
+      rotateInRootSpace(this.root, upper, Y, THREE.MathUtils.clamp(this.aimYaw, -0.5, 0.5) * (0.35 + ready * 0.55));
     };
     poseArm('R', -1, this.recoil[0], walkArmSwing);
     poseArm('L', 1, this.recoil[1], -walkArmSwing);

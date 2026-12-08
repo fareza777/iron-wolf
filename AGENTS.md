@@ -56,6 +56,14 @@
 - Cockpit: `tools/blender/gen_cockpit.py` -> `cockpit.glb` (AO lightmap); `src/game/cockpit.ts` swaps live canvas MFDs onto `mfd_l/c/r` (needs `keepAttr` in build-assets so prune keeps their UVs; canvas `flipY=false`). Cockpit point lights must stay tiny (inverse-square at 0.3 m). 2D radar/status/weapons hide in cockpit view. `COCKPIT=1 node tools/weaponshots.mjs <dir>`.
 - Terrain rock/mud textures upgraded to Poly Haven 2k.
 
+### Session 2d: city detail, objective marker, jets, aim (done)
+- City kit: window sills/lintels, AC units, downpipes, roof water tanks + neon billboards, coloured balcony panels, shop neon signs; new variants `bld_block_c` (12-storey plaster point block), `bld_shops` (2-storey shop strip), `lm_hall` (steel portal-frame factory hall, replaces Tripo `factory_ruin`, no longer loaded). Second row of blocks behind the avenue. Small/simple kit lightmaps are 1024 (`occSmall`).
+- Objective: `src/vfx/objective.ts` ground hologram + far-only light column; HUD `#obj-marker` diamond with distance, pinned to screen edges with an arrow. The old yellow beam is gone.
+- Black-frame bug: `pow(x<0)`/`atan(0,0)` in a shader gave NaN on D3D and the sanitize pass did not catch it; clamp shader inputs. Repro script pattern: hold Space, 8 screenshots, check mean brightness.
+- Jump jets: `src/vfx/jet.ts` plume meshes (blue core, shock diamonds, orange tail) on feet + back vents via `MechBody.setJetting`; `Player.jetBlast` = nozzle glow, smoke, sparks, ground dust ring and blue under-light when low. `node tools/jetshots.mjs`.
+- Aim: smoothed convergence point, light aim assist (~2.5 deg cone, reticle turns red), faster torso tracking, gun arms yaw/pitch toward the aim (`MechRig.aimYaw`).
+- Bench last: ~25 ms median (headless, iGPU).
+
 ### Next steps (user requests not done yet)
 2. World: landmarks from the script (giant refinery spires, overpass), denser city dressing, more dramatic sky.
 3. More cinematic mech walk/run (consider pro animation clips) and keep cockpit mode (V) polished.
