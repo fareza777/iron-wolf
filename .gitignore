@@ -15,3 +15,7 @@ tools/video/tmp
 tools/video/timelapse
 tools/video/fonts
 tools/video/*.jpg
+.env.local
+.env
+tools/video/out
+tools/video/tmp_tr
