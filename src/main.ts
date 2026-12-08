@@ -62,6 +62,7 @@ async function boot() {
   scene.add(level.group);
   const scatter = createScatter(level);
   scene.add(scatter.group);
+  fx.onDistantBoom = (p) => audio.play('explosion', { pos: p, volume: 0.9, rate: 0.55, range: 260 });
   const embers = { pos: new THREE.Vector3() };
   fx.addEmbers(embers.pos);
 
@@ -156,6 +157,7 @@ async function boot() {
     proj.update(dt);
     player.rig.update(rawDt, player.pos, player.body.height, fx.shake, false, player.body.boneWorld('Head', new THREE.Vector3()).add(new THREE.Vector3(0, 0.6, 0)));
     embers.pos.copy(player.pos);
+    fx.ambient(dt, player.pos);
     const nowSec = performance.now() / 1000;
     scatter.update(nowSec);
     level.update(nowSec, playing ? hud.getWaypoint() : null);

@@ -181,6 +181,30 @@ export class Effects {
     this.smoke.spawn({ pos, vel: V().set(rnd(-1.5, 1.5), rnd(4, 7), rnd(-1.5, 1.5)), life: 0.9, size: 0.8, sizeEnd: 3.2, color: 0xe6e4e0, colorEnd: 0xbab6b0, alpha: 0.4, alphaEnd: 0, drag: 1.8, fadeIn: 0.06 });
   }
 
+  private ambT = 0;
+  private artyT = 4;
+  onDistantBoom?: (pos: THREE.Vector3) => void;
+  /** Wind-blown dust sheets near the player + distant artillery flashes on the horizon. */
+  ambient(dt: number, center: THREE.Vector3) {
+    this.ambT -= dt;
+    if (this.ambT <= 0) {
+      this.ambT = 0.09;
+      const p = center.clone().add(V().set(rnd(-45, 25), 0, rnd(-45, 45)));
+      p.y = heightAt(p.x, p.z) + rnd(0.3, 2.5);
+      this.dust.spawn({ pos: p, vel: V().set(rnd(6, 11), rnd(0, 0.6), rnd(-1.5, 1.5)), life: rnd(2.5, 4), size: rnd(3, 6), sizeEnd: rnd(9, 15), color: 0x9a8670, colorEnd: 0xa89680, alpha: 0.16, alphaEnd: 0, drag: 0.1, rotVel: rnd(-0.3, 0.3), fadeIn: 0.8 });
+    }
+    this.artyT -= dt;
+    if (this.artyT <= 0) {
+      this.artyT = rnd(5, 11);
+      const a = Math.random() * Math.PI * 2, d = rnd(260, 360);
+      const p = new THREE.Vector3(center.x + Math.cos(a) * d, 0, center.z + Math.sin(a) * d);
+      p.y = heightAt(p.x, p.z) + 4;
+      this.glow.spawn({ pos: p, life: 0.35, size: 70, sizeEnd: 110, color: 0xffa050, alpha: 1.1, alphaEnd: 0 });
+      this.fire.spawn({ pos: p, vel: V().set(0, 8, 0), life: 0.8, size: 14, sizeEnd: 28, color: 0xff9040, colorEnd: 0x601004, alpha: 0.8, alphaEnd: 0 });
+      this.onDistantBoom?.(p);
+    }
+  }
+
   addFire(pos: THREE.Vector3, scale = 1, life = Infinity, light = false) {
     const e: Emitter = { pos: pos.clone(), kind: 'fire', scale, acc: 0, life };
     if (light) { e.light = new THREE.PointLight(0xff7828, 0, 32 * scale, 1.9); e.light.position.copy(pos).setY(pos.y + 1.8); this.group.add(e.light); }

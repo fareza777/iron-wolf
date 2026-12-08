@@ -186,6 +186,9 @@ export class Mission {
     const land = p.pos.clone();
     p.pos.y += 120; p.body.root.position.copy(p.pos);
     p.invulnerable = true;
+    // Cold open: black screen + radio from the dropship
+    hud.radio('HASK', 'Seventh Lance is gone, Mara. Kessel falls tonight unless you hold it.', 3.0);
+    await this.wait(3.0, true); this.guard(id);
     hud.fade(false);
     hud.titleCard('OPERATION', 'IRON WOLF');
 
@@ -223,7 +226,7 @@ export class Mission {
         cam.lookAt(land.clone().setY(land.y + 7));
         cam.fov = 40; cam.updateProjectionMatrix();
       });
-      hud.radio('HASK', 'Seventh Lance is gone, Mara. Kessel falls tonight unless you hold it.', 3.2);
+      hud.radio('MARA', 'Wolf-1 on the ground. Reactor online. Weapons hot.', 3.0);
       await this.wait(3.2, true); this.guard(id);
     }
 
