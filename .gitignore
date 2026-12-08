@@ -19,3 +19,4 @@ tools/video/*.jpg
 .env
 tools/video/out
 tools/video/tmp_tr
+tools/video/timelapse_s2

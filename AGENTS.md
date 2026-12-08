@@ -44,6 +44,9 @@
 - Sky shader: procedural storm-cloud deck with sunlit rims, sun corona, horizon fire glow (hash without sin: D3D precision). `SanitizeEffect` pass before DOF/bloom kills NaN pixels (intermittent black frames).
 - Bench last: ~24 ms median frame (headless, Blender + screen recording running).
 
+- Session-2 promo: `node tools/record.mjs out=tools/capture/s2_stage0 stage=0 seconds=36` (+ stage1, boss with hurtBossAt/killBossAt), `python tools/mixaudio.py <dir> <s>`, `blender -b --python tools/blender/render_diorama.py -- tools/video/tmp/diorama frames=120`, `DUR=8 python tools/video/devin_timelapse_s2.py`, `python tools/video/make_promo_s2.py` -> `G:/My Drive/F7 Developer - Content/Devin Promo/iron_wolf_devin_clip_city.mp4` (+ `_caption.txt`). Do not run interactive Blender rendering during capture (GPU reset killed a capture).
+- Raw desktop recordings (`progress/devin_s2_*.mp4`) capture the whole screen incl. private apps (WhatsApp); never use them in public videos without manual review/cropping.
+
 ### Next steps (user requests not done yet)
 2. World: landmarks from the script (giant refinery spires, overpass), denser city dressing, more dramatic sky.
 3. More cinematic mech walk/run (consider pro animation clips) and keep cockpit mode (V) polished.
