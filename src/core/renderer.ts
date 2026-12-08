@@ -1,10 +1,20 @@
 import * as THREE from 'three';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
-  VignetteEffect, ChromaticAberrationEffect, DepthOfFieldEffect,
+  VignetteEffect, ChromaticAberrationEffect, DepthOfFieldEffect, Effect,
 } from 'postprocessing';
 import { GradeEffect } from './grade';
 import { N8AOPostPass } from 'n8ao';
+
+/** Replaces NaN/Inf pixels before DOF/bloom: one bad pixel otherwise spreads through the bloom mip chain into a black frame. */
+class SanitizeEffect extends Effect {
+  constructor() {
+    super('Sanitize', /* glsl */ `void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+      vec3 c = inputColor.rgb;
+      outputColor = vec4(any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : min(c, vec3(512.0)), 1.0);
+    }`);
+  }
+}
 
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
@@ -36,6 +46,8 @@ export class Renderer {
       Object.assign(ao.configuration, { aoRadius: 4, distanceFalloff: 1.5, intensity: 2.2, gammaCorrection: false, halfRes: true, aoSamples: 6, denoiseSamples: 4, denoiseRadius: 6, color: new THREE.Color(0x0c0907) });
       this.composer.addPass(ao);
     }
+
+    this.composer.addPass(new EffectPass(this.camera, new SanitizeEffect()));
 
     this.dof = new DepthOfFieldEffect(this.camera, { focusDistance: 30, focusRange: 30, bokehScale: 2.2, resolutionScale: 0.5 });
     this.dofPass = new EffectPass(this.camera, this.dof);

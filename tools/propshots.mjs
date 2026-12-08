@@ -18,7 +18,7 @@ await page.waitForFunction(() => !document.getElementById('title').classList.con
 await page.click('#btn-start'); await sleep(3000); await page.keyboard.press('Space'); await sleep(1500);
 // [name, x, z, camDist, camAngle(rad), camHeight, lookHeight]
 const views = [
-  ['ruin_building', -48, 255, 30, 0.6, 6, 6], ['ruin_building_base', 52, 130, 24, 1.9, 2.2, 1.2], ['facade_close', 52, 130, 22, 1.5, 6, 8],
+  ['ruin_building', -48, 255, 30, 0.6, 6, 6], ['ruin_building_base', 52, 130, 24, 1.9, 2.2, 1.2], ['block_b', 48, 250, 34, -1.1, 3, 8], ['tower_c', -54, 200, 42, 1.15, 4, 16], ['street_level', 0, 215, 30, 0.2, 5, 10], ['overpass', -2, 196, 38, 0.15, 4, 10], ['spire', -122, 18, 125, 1.25, 4, 50], ['tankfarm', 98, -56, 40, -1.9, 8, 5], ['facade_close', 52, 130, 22, 1.5, 6, 8],
   ['factory', -62, 35, 45, 0.3, 8, 8], ['highway', -28, 225, 30, 2.6, 5, 4],
   ['container', -22, 172, 13, 0.8, 3, 1.5], ['tank_wreck', 26, 200, 12, 2.4, 3, 1.5],
   ['mech_wreck', -24, 245, 13, 3.5, 3, 2], ['car_barrier', -12, 200, 12, 0.2, 3, 1],

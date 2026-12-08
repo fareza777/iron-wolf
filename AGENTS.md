@@ -36,6 +36,14 @@
 - A world-space detail-texture layer was tried and dropped: barely visible, cost 2-5 ms.
 - Bench: `node tools/bench.mjs base [flag...]` (frozen time, fixed cameras, median frame ms; compare variants in one run, single runs are noisy). Props screenshots: `node tools/propshots.mjs <outDir>`. Last: ~21.4 ms vs 20.6 ms before this session (with Blender open).
 
+### Session 2b: Blender city kit + landmarks + sky (done)
+- `tools/blender/gen_buildings.py` (run headless: `"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --python tools/blender/gen_buildings.py -- "C:/Crazy Games 2a/tools/raw" [--nobake]`) builds the city kit in real metres: `bld_block_a` (9-storey panel block), `bld_block_b` (brick shop block), `bld_tower_c` (concrete frame tower), landmarks `lm_spire` (refinery spire), `lm_tank`, `lm_tank_broken`, `lm_piperack`, `lm_overpass`. Blast ellipsoids carve damage (hanging slabs, rebar, rubble mounds, scorch). Poly Haven 1k tiling textures (from the rust-blender-mcp cache) with box UVs; a Cycles EMIT bake (AO x rain streaks x height dirt x scorch) goes into a second `lightmap` UV and is exported as glTF occlusion -> `tools/raw/buildings.glb` -> `node tools/build-assets.mjs buildings`.
+- The guarded rust-blender exec blocks `exec`/`open`; long generators run headless from the shell, the MCP is used to open `tools/raw/buildings_work.blend` and `look`.
+- Game: `Level` supports multi-part kit models (`KIT`, `LANDMARKS`, `KIT_FOOT` footprints, origin at ground centre, scale 1). Kit materials use `repairTripoTexture(mat, 'city', true)` (grime = aoMap^1.6 multiplied into albedo + base dust). Shadowless skyline ring uses kit blocks in one band. Overpass colliders are added manually (`addOverpass`).
+- Tripo `ruin_building` is no longer loaded (files still in public/models).
+- Sky shader: procedural storm-cloud deck with sunlit rims, sun corona, horizon fire glow (hash without sin: D3D precision). `SanitizeEffect` pass before DOF/bloom kills NaN pixels (intermittent black frames).
+- Bench last: ~24 ms median frame (headless, Blender + screen recording running).
+
 ### Next steps (user requests not done yet)
 2. World: landmarks from the script (giant refinery spires, overpass), denser city dressing, more dramatic sky.
 3. More cinematic mech walk/run (consider pro animation clips) and keep cockpit mode (V) polished.

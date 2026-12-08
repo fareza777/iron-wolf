@@ -10,7 +10,8 @@ export interface Collider { x: number; z: number; hx: number; hz: number; c: num
  * Tripo leaves texels it never saw (roofs, undersides) flat white with black seams; paint them as grimy metal/concrete.
  * With `dust`, instanced props get a dusty tint near their ground line (per-instance `instBase` terrain height).
  */
-export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' = 'prop', dust = false) {
+export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' | 'city' = 'prop', dust = false) {
+  if (mode === 'city') mat.aoMapIntensity = 0.6;
   mat.customProgramCacheKey = () => 'tripo-' + mode + (dust ? '-dust' : '');
   mat.onBeforeCompile = (sh) => {
     if (dust) {
@@ -26,7 +27,14 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
           }`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vDHeight;');
     }
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', /* glsl */ `
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', mode === 'city' ? /* glsl */ `
+      #ifdef USE_MAP
+        diffuseColor *= texture2D(map, vMapUv);
+      #endif
+      #ifdef USE_AOMAP
+        diffuseColor.rgb *= pow(texture2D(aoMap, vAoMapUv).r, 1.6);
+      #endif
+      ${dust ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.21, 0.16), (1.0 - smoothstep(0.0, 1.6, vDHeight)) * 0.45);' : ''}` : /* glsl */ `
       #ifdef USE_MAP
         vec4 sampledDiffuseColor = texture2D(map, vMapUv);
         float tl = dot(sampledDiffuseColor.rgb, vec3(0.333));
@@ -48,9 +56,19 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
   };
 }
 
-const SIZES: Partial<Record<ModelName, { size: number; byHeight?: boolean; sink?: number; shadow?: boolean }>> = {
-  ruin_building: { size: 25, byHeight: true, sink: 0.9, shadow: true },
-  ruin_building_far: { size: 25, byHeight: true, sink: 0.9, shadow: false },
+/** Procedural Blender city kit (models/buildings.glb, tools/blender/gen_buildings.py): real metres, origin at ground centre. */
+export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c'] as const;
+export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass'] as const;
+export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number];
+export type PropName = ModelName | KitName;
+const isKit = (n: PropName): n is KitName => (KIT as readonly string[]).includes(n) || (LANDMARKS as readonly string[]).includes(n);
+/** Building footprints (x along the facade, z depth) without the rubble mounds baked into the kit meshes. */
+const KIT_FOOT: Record<KitName, [number, number]> = {
+  bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4],
+  lm_spire: [30, 30], lm_tank: [19, 19], lm_tank_broken: [19, 19], lm_piperack: [44, 5.2], lm_overpass: [120, 14],
+};
+
+const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?: number; shadow?: boolean }>> = {
   factory_ruin: { size: 46, sink: 0.7, shadow: true },
   highway_ruin: { size: 36, sink: 0.6, shadow: true },
   container: { size: 11.5, sink: 0.15, shadow: true },
@@ -59,11 +77,17 @@ const SIZES: Partial<Record<ModelName, { size: number; byHeight?: boolean; sink?
   sandbags: { size: 4.2, sink: 0.1, shadow: false },
   mech_wreck: { size: 11, sink: 0.7, shadow: true },
   tank_wreck: { size: 9.2, sink: 0.35, shadow: true },
+  bld_block_a: { size: 1, sink: 0.25, shadow: true },
+  bld_block_b: { size: 1, sink: 0.25, shadow: true },
+  bld_tower_c: { size: 1, sink: 0.25, shadow: true },
+  lm_spire: { size: 1, sink: 0.3, shadow: true },
+  lm_tank: { size: 1, sink: 0.3, shadow: true },
+  lm_tank_broken: { size: 1, sink: 0.3, shadow: true },
+  lm_piperack: { size: 1, sink: 0.2, shadow: true },
+  lm_overpass: { size: 1, sink: 0.2, shadow: true },
 };
 
-const PALETTES: Partial<Record<ModelName, number[]>> = {
-  ruin_building: [0x9c9286, 0x867d73, 0xaba196, 0x7a746c, 0x928578],
-  ruin_building_far: [0x6a635c],
+const PALETTES: Partial<Record<PropName, number[]>> = {
   factory_ruin: [0xa59688, 0x8c8279, 0x9b8e80],
   highway_ruin: [0x9a9288, 0x888179],
   container: [0xc46438, 0x456078, 0x5c6e4e, 0x8d4a3a, 0x9c8248],
@@ -72,40 +96,49 @@ const PALETTES: Partial<Record<ModelName, number[]>> = {
   sandbags: [0xb4a790, 0xa39580],
   mech_wreck: [0x9c948c],
   tank_wreck: [0xa0988e],
+  bld_block_a: [0x9c978f, 0x928d86, 0xa39b90, 0x8a8681],
+  bld_block_b: [0xa39b93, 0x968f88],
+  bld_tower_c: [0x9a958e, 0x8f8a84],
 };
 
-interface Placement { mat: THREE.Matrix4; color: number; base: number }
+interface Placement { mat: THREE.Matrix4; color: number; base: number; cast: boolean }
+interface Meta { meshes: THREE.Mesh[]; scale: number; size: THREE.Vector3; center: THREE.Vector3; minY: number; kit: boolean }
 
 export class Level {
   readonly group = new THREE.Group();
   readonly colliders: Collider[] = [];
   private beacons: THREE.MeshBasicMaterial[] = [];
   private waypointMesh?: THREE.Group;
-  private batches = new Map<ModelName, Placement[]>();
-  private meta = new Map<ModelName, { mesh: THREE.Mesh; scale: number; size: THREE.Vector3; center: THREE.Vector3; minY: number }>();
+  private batches = new Map<PropName, Placement[]>();
+  private meta = new Map<PropName, Meta>();
 
   constructor(private assets: Assets, private fx: Effects) {}
 
-  private getMeta(name: ModelName) {
+  private getMeta(name: PropName) {
     let m = this.meta.get(name);
     if (m) return m;
-    const g = this.assets.get(name);
-    if (!g) return undefined;
-    let found: THREE.Mesh | undefined;
-    g.scene.updateMatrixWorld(true);
-    g.scene.traverse((o) => { if (!found && (o as THREE.Mesh).isMesh) found = o as THREE.Mesh; });
-    if (!found) return undefined;
-    const box = new THREE.Box3().setFromObject(g.scene);
+    const root = isKit(name) ? this.assets.get('buildings')?.scene.getObjectByName(name) : this.assets.get(name)?.scene;
+    if (!root) return undefined;
+    root.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    if (!meshes.length) return undefined;
+    const kit = isKit(name);
+    const box = new THREE.Box3().setFromObject(root);
     const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+    if (kit) { const [fx, fz] = KIT_FOOT[name]; size.set(fx, size.y, fz); center.set(0, 0, 0); }
+    // keep each part's full glTF transform (meshopt quantization stores its dequantize scale on the nodes);
+    // kit variants all sit at the origin of buildings.glb
+    for (const me of meshes) me.userData.rel = me.matrixWorld.clone();
     const cfg = SIZES[name] ?? { size: 5 };
     const ref = cfg.byHeight ? size.y : Math.max(size.x, size.z);
-    m = { mesh: found, scale: cfg.size / ref, size, center, minY: box.min.y };
+    m = { meshes, scale: kit ? 1 : cfg.size / ref, size, center, minY: kit ? 0 : box.min.y, kit };
     this.meta.set(name, m);
     return m;
   }
 
-  /** Queue an asset instance (compiled into a single InstancedMesh per asset in `flush`). */
-  place(name: ModelName, x: number, z: number, yaw: number, scaleMul = 1, collide = true, color?: number, sinkExtra = 0) {
+  /** Queue an asset instance (compiled into banded InstancedMeshes per asset part in `flush`). */
+  place(name: PropName, x: number, z: number, yaw: number, scaleMul = 1, collide = true, color?: number, sinkExtra = 0, cast = true) {
     const m = this.getMeta(name);
     if (!m) return;
     const s = m.scale * scaleMul;
@@ -118,58 +151,82 @@ export class Level {
       gh = Math.min(gh, heightAt(x + dx * c + dz * sn, z - dx * sn + dz * c));
     }
     const sink = (SIZES[name]?.sink ?? 0.1) + sinkExtra;
-    // Compose world matrix: root(x, gh-sink, z) * rotY(yaw) * offset * scale * meshLocalWorld
+    // root(x, gh-sink, z) * rotY(yaw) * offset * scale; each part's own transform is applied in flush
     const mWorld = new THREE.Matrix4().makeTranslation(x, gh - sink, z)
       .multiply(new THREE.Matrix4().makeRotationY(yaw))
       .multiply(new THREE.Matrix4().makeTranslation(-m.center.x * s, -m.minY * s, -m.center.z * s))
-      .multiply(new THREE.Matrix4().makeScale(s, s, s))
-      .multiply(m.mesh.matrixWorld);
+      .multiply(new THREE.Matrix4().makeScale(s, s, s));
     const pal = PALETTES[name] ?? [0xffffff];
     const col = color ?? pal[Math.abs(Math.round(x * 7 + z * 13)) % pal.length];
     if (!this.batches.has(name)) this.batches.set(name, []);
-    this.batches.get(name)!.push({ mat: mWorld, color: col, base: gh });
+    this.batches.get(name)!.push({ mat: mWorld, color: col, base: gh, cast });
     if (collide) {
-      this.colliders.push({ x, z, hx: hx * 0.88, hz: hz * 0.88, c: Math.cos(yaw), s: Math.sin(yaw), top: gh + m.size.y * s, base: gh - 2 });
+      this.colliders.push({ x, z, hx: hx * (m.kit ? 1 : 0.88), hz: hz * (m.kit ? 1 : 0.88), c: Math.cos(yaw), s: Math.sin(yaw), top: gh + m.size.y * s, base: gh - 2 });
     }
   }
 
   private flush() {
     const col = new THREE.Color();
+    const tmp = new THREE.Matrix4();
     for (const [name, list] of this.batches) {
       const m = this.getMeta(name)!;
-      const srcMat = (m.mesh.material as THREE.MeshStandardMaterial).clone();
-      srcMat.envMapIntensity = 0.55;
-      srcMat.metalness = Math.min(srcMat.metalness, 0.35);
-      srcMat.roughness = Math.max(srcMat.roughness, 0.8);
-      repairTripoTexture(srcMat, 'prop', true);
       const cast = SIZES[name]?.shadow ?? false;
       // split into 80 m bands along the valley so the camera and the player-following shadow frustum cull whole bands
       const bands = new Map<number, Placement[]>();
       for (const p of list) {
-        const b = Math.floor(p.mat.elements[14] / 80);
+        // kit buildings: fewer, bigger bands (many parts each); shadowless skyline in a single band
+        const b = p.cast ? Math.floor(p.mat.elements[14] / (m.kit ? 140 : 80)) : 1000;
         if (!bands.has(b)) bands.set(b, []);
         bands.get(b)!.push(p);
       }
-      const src = m.mesh.geometry;
-      for (const band of bands.values()) {
-        const geo = new THREE.BufferGeometry();
-        for (const [k, a] of Object.entries(src.attributes)) geo.setAttribute(k, a);
-        geo.setIndex(src.index);
-        geo.setAttribute('instBase', new THREE.InstancedBufferAttribute(new Float32Array(band.map((p) => p.base)), 1));
-        const im = new THREE.InstancedMesh(geo, srcMat, band.length);
-        im.castShadow = cast;
-        im.receiveShadow = true;
-        for (let i = 0; i < band.length; i++) {
-          im.setMatrixAt(i, band[i].mat);
-          im.setColorAt(i, col.setHex(band[i].color));
+      for (const part of m.meshes) {
+        const srcMat = (part.material as THREE.MeshStandardMaterial).clone();
+        if (m.kit) {
+          srcMat.envMapIntensity = /dark/.test(srcMat.name) ? 0.9 : 0.5;
+          repairTripoTexture(srcMat, 'city', true);
+        } else {
+          srcMat.envMapIntensity = 0.55;
+          srcMat.metalness = Math.min(srcMat.metalness, 0.35);
+          srcMat.roughness = Math.max(srcMat.roughness, 0.8);
+          repairTripoTexture(srcMat, 'prop', true);
         }
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        im.computeBoundingSphere();
-        this.group.add(im);
+        const src = part.geometry, rel = part.userData.rel as THREE.Matrix4;
+        for (const band of bands.values()) {
+          const geo = new THREE.BufferGeometry();
+          for (const [k, a] of Object.entries(src.attributes)) geo.setAttribute(k, a);
+          geo.setIndex(src.index);
+          geo.setAttribute('instBase', new THREE.InstancedBufferAttribute(new Float32Array(band.map((p) => p.base)), 1));
+          const im = new THREE.InstancedMesh(geo, srcMat, band.length);
+          im.castShadow = cast && band[0].cast && !/dark|fire|shutter/.test(srcMat.name);
+          im.receiveShadow = true;
+          for (let i = 0; i < band.length; i++) {
+            im.setMatrixAt(i, tmp.multiplyMatrices(band[i].mat, rel));
+            im.setColorAt(i, col.setHex(band[i].color));
+          }
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+          im.computeBoundingSphere();
+          this.group.add(im);
+        }
       }
     }
     this.batches.clear();
+  }
+
+  /** Elevated highway across the avenue (story "overpass"): mechs walk under the deck, pillars and abutment collide. */
+  private addOverpass(x: number, z: number) {
+    this.place('lm_overpass', x, z, 0, 1, false);
+    const gh = this.batches.get('lm_overpass')!.at(-1)!.base;
+    const box = (cx: number, hx: number, hz: number, base: number, top: number) => this.colliders.push({ x: x + cx, z, hx, hz, c: 1, s: 0, top: gh + top, base: gh + base });
+    for (const px of [-36, -12, 12, 36]) box(px, 1.5, 1.7, -2, 12);
+    box(-63, 3, 7.5, -2, 15);
+    box(-12, 48, 7, 11.6, 16);
+  }
+
+  /** City-kit block facing the avenue (front facade +Z in model space), variant cycling with the index. */
+  private placeBlock(x: number, z: number, yaw: number, i: number) {
+    const face = (x < 0 ? Math.PI / 2 : -Math.PI / 2) + Math.sin(yaw * 3.7) * 0.12;
+    this.place(KIT[i % KIT.length], x, z, face);
   }
 
   /** Procedural tall military comms/radar tower with blinking HDR red aviation beacon. */
@@ -221,6 +278,7 @@ export class Level {
 
     // === ZONE 1: DROP ZONE & HIGHWAY CHECKPOINT (z: 295 -> 95) ===
     // Keep Drop Zone (0, 290) completely clear of obstacles!
+    this.addOverpass(-2, 196);
     this.place('highway_ruin', -28, 225, 0.35, 1.05);
     this.place('highway_ruin', 32, 165, -2.5, 1.1);
     this.place('mech_wreck', -24, 245, 1.1);
@@ -237,7 +295,7 @@ export class Level {
       [-54, 200, 3.1, 1.25, 0], [56, 195, -1.5, 0.85, 4],
       [-46, 140, 1.5, 1.05, 1], [52, 130, 0.0, 1.3, 0],
     ];
-    for (const [x, z, yaw, sc, sink] of z1Buildings) this.place('ruin_building', x, z, yaw, sc, true, undefined, sink);
+    z1Buildings.forEach(([x, z, yaw], i) => this.placeBlock(x, z, yaw, i));
 
     // === ZONE 2: INDUSTRIAL REFINERY DISTRICT (z: 95 -> -105) ===
     this.place('factory_ruin', -62, 35, 1.45, 0.95);
@@ -256,7 +314,7 @@ export class Level {
       [-55, 85, 0.0, 1.15, 0], [54, 78, 1.57, 0.9, 3],
       [-58, -85, 3.14, 1.2, 0], [60, -80, -1.5, 1.0, 2],
     ];
-    for (const [x, z, yaw, sc, sink] of z2Buildings) this.place('ruin_building', x, z, yaw, sc, true, undefined, sink);
+    z2Buildings.forEach(([x, z, yaw], i) => this.placeBlock(x, z, yaw, i + 1));
 
     // === ZONE 3: KESSEL COMMS PLAZA — BOSS ARENA (center: 22, -210, radius ~65m) ===
     // Open circular combat bowl with 6 spaced cover clusters and dramatic landmarks framing the horizon!
@@ -276,18 +334,27 @@ export class Level {
     const z3Buildings: [number, number, number, number, number][] = [
       [-45, -285, 0.5, 1.3, 0], [82, -285, -0.4, 1.25, 0], [104, -170, 1.6, 1.1, 2], [-72, -145, 0.2, 1.0, 3],
     ];
-    for (const [x, z, yaw, sc, sink] of z3Buildings) this.place('ruin_building', x, z, yaw, sc, true, undefined, sink);
+    z3Buildings.forEach(([x, z, yaw], i) => this.placeBlock(x, z, yaw, i + 2));
 
     // Streetlight masts along the main avenue (warm amber accents + depth cues)
     for (const [x, z, yaw] of [[-13, 255, Math.PI / 2], [13, 215, -Math.PI / 2], [-13, 165, Math.PI / 2], [15, 105, -Math.PI / 2], [-11, 45, Math.PI / 2], [23, -15, -Math.PI / 2], [3, -75, Math.PI / 2], [33, -135, -Math.PI / 2]]) {
       this.addStreetlight(x, z, yaw);
     }
 
+    // Kessel Refinery: colossal water-pump spires with tank farms and pipe racks (story landmark, visible from the whole valley)
+    this.place('lm_spire', -122, 18, 0.3);
+    this.place('lm_spire', 118, -58, 1.9);
+    this.place('lm_spire', 70, -322, 0.8, 1, false);
+    for (const [n, x, z, yaw] of [
+      ['lm_tank', -96, 46, 0], ['lm_tank_broken', -102, -8, 1], ['lm_tank', -142, 52, 2], ['lm_piperack', -100, 20, 0.35],
+      ['lm_tank', 92, -84, 0], ['lm_tank_broken', 142, -28, 2], ['lm_tank', 96, -26, 1.2], ['lm_piperack', 98, -56, 1.25],
+    ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
+
     // Distant skyline silhouettes on the valley floor perimeter (deeply anchored, zero floating)
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2 + R() * 0.14;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + R() * 0.18;
       const d = 295 + R() * 35;
-      this.place('ruin_building_far', Math.cos(a) * d, Math.sin(a) * d, R() * Math.PI, 1.35 + R() * 0.65, false, 0x6a635c, 8);
+      this.place(KIT[i % KIT.length], Math.cos(a) * d, Math.sin(a) * d, Math.atan2(-Math.cos(a), -Math.sin(a)) + (R() - 0.5) * 0.6, 1, false, 0x8a847d, 0.5, false);
     }
 
     // Flush all queued props into batched InstancedMeshes!

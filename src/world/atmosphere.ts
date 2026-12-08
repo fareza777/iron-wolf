@@ -47,16 +47,37 @@ export function createSky(tex: THREE.Texture) {
   const geo = new THREE.SphereGeometry(1900, 48, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { map: { value: tex }, fogColor: { value: WORLD.fogColor }, intensity: { value: 0.92 } },
+    uniforms: { map: { value: tex }, fogColor: { value: WORLD.fogColor }, intensity: { value: 0.92 }, time: { value: 0 } },
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform sampler2D map; uniform vec3 fogColor; uniform float intensity; varying vec3 vDir;
+    fragmentShader: `uniform sampler2D map; uniform vec3 fogColor; uniform float intensity; uniform float time; varying vec3 vDir;
       #define PI 3.14159265
+      float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p, int oct) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { if (i >= oct) break; s += a * vn(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
       void main(){
         vec3 d = normalize(vDir);
         vec2 uv = vec2(atan(d.z, d.x) / (2.0*PI) + 0.5, asin(clamp(d.y,-1.0,1.0)) / PI + 0.5);
         vec3 c = texture2D(map, uv).rgb * intensity;
         c = c / (1.0 + max(0.0, dot(c, vec3(0.333)) - 0.7) * 1.3);
         float sunAmt = max(dot(d, ${v(SUN_DIR)}), 0.0);
+        // drifting storm/smoke cloud deck: dark slate bellies, sunlit rims toward the sun
+        if (d.y > 0.0) {
+          vec2 cp = d.xz / (d.y + 0.08) * 0.9 + vec2(time * 0.012, time * 0.004);
+          float n = fbm(cp * 1.3, 5);
+          float cov = smoothstep(0.4, 0.7, n) * smoothstep(0.0, 0.12, d.y);
+          float thick = smoothstep(0.55, 0.95, fbm(cp * 2.6 + 4.0, 2));
+          vec3 belly = vec3(0.16, 0.14, 0.15) * (1.0 - thick * 0.45);
+          vec3 rim = vec3(1.25, 0.62, 0.3) * pow(sunAmt, 6.0) * (1.0 - thick) * 1.4;
+          c = mix(c, belly + rim, cov * 0.85);
+        }
+        // sun corona and the glow of burning districts along the horizon
+        c += vec3(1.3, 0.75, 0.4) * (pow(sunAmt, 220.0) * 3.0 + pow(sunAmt, 14.0) * 0.22);
+        float band = exp(-abs(d.y) * 38.0);
+        if (band > 0.02) {
+          float burn = smoothstep(0.45, 0.85, fbm(vec2(atan(d.z, d.x) * 3.0, time * 0.05), 3));
+          c += vec3(0.9, 0.28, 0.08) * band * burn * 0.35 * (1.0 - pow(sunAmt, 2.0));
+        }
         vec3 haze = mix(fogColor, vec3(1.05, 0.68, 0.42), pow(sunAmt, 5.0) * 0.65);
         float h = smoothstep(-0.01, 0.2, d.y);
         c = mix(haze, c, h);
@@ -65,6 +86,7 @@ export function createSky(tex: THREE.Texture) {
       }`,
   });
   const sky = new THREE.Mesh(geo, mat);
+  sky.onBeforeRender = () => { mat.uniforms.time.value = performance.now() / 1000; };
   sky.renderOrder = -1;
   sky.frustumCulled = false;
   return sky;
