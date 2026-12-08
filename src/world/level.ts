@@ -259,7 +259,7 @@ export class Level {
     // Grounded wreck fires (small, crisp, atmospheric — never blinding)
     const fires: [number, number, number][] = [[-24, 245, 0.85], [26, 200, 0.8], [38, 20, 0.9], [-32, -15, 0.85], [4, -172, 0.9], [54, -165, 1.0],
       [11, 238, 0.5], [-13, 192, 0.55], [14, 122, 0.5], [-12, 82, 0.5], [18, -12, 0.55], [-16, -88, 0.5], [-34, -40, 0.7], [-16, -150, 0.7]];
-    fires.forEach(([x, z, s], i) => this.fx.addFire(new THREE.Vector3(x, heightAt(x, z) + 1.0, z), s, Infinity, i < 6 || i % 3 === 0));
+    fires.forEach(([x, z, s], i) => this.fx.addFire(new THREE.Vector3(x, heightAt(x, z) + 1.0, z), s, Infinity, i < 4));
 
     // Distant horizon smoke plumes ONLY on the outer valley rim (never blocking street combat!)
     const columns: [number, number, number][] = [[-230, 80, 1.8], [240, -50, 2.0], [-160, -320, 2.0], [210, -290, 1.9], [250, 170, 1.6]];

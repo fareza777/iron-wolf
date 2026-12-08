@@ -35,7 +35,7 @@ export class Effects {
     this.sparks = new ParticleSystem(1600, this.tex.spark, { additive: true });
     this.group.add(this.dust.mesh, this.smoke.mesh, this.fire.mesh, this.glow.mesh, this.sparks.mesh);
 
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 3; i++) {
       const l = new THREE.PointLight(0xff8a3a, 0, 55, 1.8);
       this.group.add(l); this.flashes.push({ light: l, t: 1, dur: 1, peak: 0 });
     }
@@ -198,10 +198,10 @@ export class Effects {
     // low rolling ground mist
     this.mistT -= dt;
     if (this.mistT <= 0) {
-      this.mistT = 0.22;
+      this.mistT = 0.4;
       const m = center.clone().add(V().set(rnd(-70, 40), 0, rnd(-70, 70)));
       m.y = heightAt(m.x, m.z) + rnd(0.5, 2.0);
-      this.dust.spawn({ pos: m, vel: V().set(rnd(2.5, 4.5), 0, rnd(-0.6, 0.6)), life: rnd(7, 10), size: rnd(16, 24), sizeEnd: rnd(28, 40), color: 0xb7a48e, colorEnd: 0xc2b29e, alpha: 0.075, alphaEnd: 0, drag: 0.02, rotVel: rnd(-0.08, 0.08), fadeIn: 2.5 });
+      this.dust.spawn({ pos: m, vel: V().set(rnd(2.5, 4.5), 0, rnd(-0.6, 0.6)), life: rnd(7, 10), size: rnd(12, 18), sizeEnd: rnd(20, 28), color: 0xb7a48e, colorEnd: 0xc2b29e, alpha: 0.075, alphaEnd: 0, drag: 0.02, rotVel: rnd(-0.08, 0.08), fadeIn: 2.5 });
     }
     // broken streetlight sparks
     if (this.sparkPts.length && Math.random() < dt * 0.9) {
