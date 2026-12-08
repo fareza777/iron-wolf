@@ -128,15 +128,15 @@ export class Mission {
       this.stage = 0;
       hud.objective('Clear the highway checkpoint');
       hud.setWaypoint(V(0, 0, 145));
-      hud.radio('COMMAND', 'Wolf-1, patrol ahead on Highway 9. Lock missiles with RMB, watch for railguns.', 4.5);
+      hud.radio('HASK', 'Dominion patrol on Highway 9. Lock missiles with RMB — and watch those railguns.', 4.5);
       this.drone(-20, 170); this.drone(22, 160);
       this.tank(0, 130);
       await this.until(() => this.aliveCount() <= 1); this.guard(id);
-      hud.radio('COMMAND', 'Second wave moving up from the outpost!', 3);
+      hud.radio('HASK', 'Second wave moving up from the outpost!', 3);
       this.drone(-26, 115); this.drone(26, 110);
       this.tank(-22, 105);
       await this.until(() => this.aliveCount() === 0); this.guard(id);
-      hud.radio('COMMAND', 'Checkpoint clear. Push north into the refinery.', 3.5);
+      hud.radio('HASK', 'Checkpoint clear. Push north into the refinery.', 3.5);
       await this.wait(2.0); this.guard(id);
     }
 
@@ -146,7 +146,7 @@ export class Mission {
       hud.objective('Breach the industrial refinery');
       hud.setWaypoint(V(8, 0, 10));
       await this.until(() => p.pos.distanceTo(V(8, p.pos.y, 10)) < 55); this.guard(id);
-      hud.radio('COMMAND', 'Ambush! Enemy Scout Mechs flanking from the refinery yard!', 4);
+      hud.radio('HASK', 'Ambush! Enemy Scout Mechs flanking from the refinery yard!', 4);
       hud.warn('ENEMY MECHS DETECTED', 1.8);
       g.audio.play('ui_beep', { volume: 0.6, rate: 0.7 });
       this.scout(-30, -30); this.scout(38, -22);
@@ -154,7 +154,7 @@ export class Mission {
       await this.until(() => this.aliveCount() <= 1); this.guard(id);
       this.tank(16, -80); this.drone(-25, -70);
       await this.until(() => this.aliveCount() === 0); this.guard(id);
-      hud.radio('COMMAND', 'Refinery clear. Massive reactor signature ahead at Kessel Comms Plaza…', 4);
+      hud.radio('HASK', 'Refinery clear. Massive reactor signature ahead at Kessel Comms Plaza…', 4);
       await this.wait(2.2); this.guard(id);
     }
 
@@ -167,7 +167,7 @@ export class Mission {
     hud.objective('Destroy the WARLORD');
     hud.setWaypoint(null);
     this.boss!.onPhase2 = () => {
-      hud.radio('VARN', 'Enough games — escort wing, burn him!', 3.8);
+      hud.radio('VARN', 'Enough games. Burn him.', 3.8);
       hud.warn('WARLORD ENRAGED', 1.8);
       this.drone(this.boss!.pos.x - 40, this.boss!.pos.z + 25);
       this.drone(this.boss!.pos.x + 40, this.boss!.pos.z + 25);
@@ -223,7 +223,7 @@ export class Mission {
         cam.lookAt(land.clone().setY(land.y + 7));
         cam.fov = 40; cam.updateProjectionMatrix();
       });
-      hud.radio('WOLF-1', 'Wolf-1 on the ground. Reactor online, weapons hot.', 3.0);
+      hud.radio('HASK', 'Seventh Lance is gone, Mara. Kessel falls tonight unless you hold it.', 3.2);
       await this.wait(3.2, true); this.guard(id);
     }
 
@@ -290,7 +290,7 @@ export class Mission {
     await this.wait(0.8); this.guard(id);
     g.timeScale = 1;
     await this.wait(3.8); this.guard(id);
-    hud.radio('COMMAND', 'WARLORD is down! Kessel Front is ours. Outstanding, Wolf-1.', 4.5);
+    hud.radio('HASK', 'Kessel is ours. Mara — the Dominion has a hundred more of those.', 4.5);
     t = 0;
     const pp = p.pos.clone();
     this.cine((cam, dt) => {
@@ -300,6 +300,7 @@ export class Mission {
       cam.fov = 44; cam.updateProjectionMatrix();
     });
     g.renderer.setCinematic(true, pp.clone().setY(pp.y + 8));
+    hud.radio('MARA', 'Then send me a hundred more targets.', 3.5);
     await this.wait(4.5); this.guard(id);
     hud.fade(true);
     await this.wait(1.2); this.guard(id);
@@ -309,7 +310,7 @@ export class Mission {
 
   private async fail() {
     const id = this.runId, g = this.g;
-    g.hud.radio('COMMAND', 'Wolf-1 is down! Wolf-1, respond!', 3);
+    g.hud.radio('HASK', 'Wolf-1 is down! Wolf-1, respond!', 3);
     g.timeScale = 0.4;
     await this.wait(1.2);
     if (id !== this.runId) return;
