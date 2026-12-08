@@ -7,6 +7,9 @@ export class CameraRig {
   yaw = Math.PI;
   pitch = -0.08;
   cockpit = false;
+  stepDip = 0;
+  private dipY = 0;
+  private dipV = 0;
   private pos = new THREE.Vector3();
   private look = new THREE.Vector3();
   private t = 0;
@@ -34,8 +37,12 @@ export class CameraRig {
     this.t += dt;
     if (this.cinematic) { this.cinematic(this.cam, dt); this.applyShake(shake * 0.5); return; }
     const aim = this.aimDir();
+    // spring-damped camera dip on each heavy footfall
+    if (this.stepDip > 0) { this.dipV -= this.stepDip * 9; this.stepDip = 0; }
+    this.dipV += (-this.dipY * 90 - this.dipV * 14) * dt;
+    this.dipY += this.dipV * dt;
     if (this.cockpit && cockpitPos) {
-      this.cam.position.copy(cockpitPos);
+      this.cam.position.copy(cockpitPos).setY(cockpitPos.y + this.dipY);
       this.cam.lookAt(cockpitPos.clone().add(aim));
       this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 68 + this.fovKick, 1 - Math.exp(-dt * 8));
     } else {
@@ -60,7 +67,7 @@ export class CameraRig {
       const k = snap ? 1 : 1 - Math.exp(-dt * 16);
       this.pos.lerp(want, k);
       this.look.lerp(lookAt, snap ? 1 : 1 - Math.exp(-dt * 30));
-      this.cam.position.copy(this.pos);
+      this.cam.position.copy(this.pos).setY(this.pos.y + this.dipY);
       this.cam.lookAt(this.look);
       this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 58 + this.fovKick, 1 - Math.exp(-dt * 6));
     }

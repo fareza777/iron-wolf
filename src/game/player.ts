@@ -102,12 +102,19 @@ export class Player implements Damageable {
 
   private footstep(p: THREE.Vector3) {
     const camD = this.rig.cam.position.distanceTo(p);
-    this.g.audio.play('step', { pos: p, volume: 0.9, range: 60 });
-    this.g.fx.shake = Math.min(1, this.g.fx.shake + (this.rig.cockpit ? 0.22 : 0.12) * Math.max(0.2, 1 - camD / 80));
-    for (let i = 0; i < 5; i++) {
+    const run = THREE.MathUtils.clamp(Math.hypot(this.vel.x, this.vel.z) / PLAYER.runSpeed, 0, 1.2);
+    const k = 0.7 + run * 0.6;
+    this.g.audio.play('step', { pos: p, volume: 0.8 + run * 0.4, rate: 0.95 - run * 0.1, range: 70 });
+    this.g.audio.play('servo', { pos: p, volume: 0.22 + run * 0.15, rate: 0.8 + Math.random() * 0.25, range: 40, minGap: 0.2 });
+    this.g.fx.shake = Math.min(1, this.g.fx.shake + (this.rig.cockpit ? 0.2 : 0.1) * k * Math.max(0.2, 1 - camD / 80));
+    this.rig.stepDip = (this.rig.cockpit ? 0.32 : 0.16) * k;
+    const gy = heightAt(p.x, p.z);
+    for (let i = 0; i < 8; i++) {
       const a = Math.random() * Math.PI * 2;
-      this.g.fx.dust.spawn({ pos: new THREE.Vector3(p.x, heightAt(p.x, p.z) + 0.3, p.z), vel: new THREE.Vector3(Math.cos(a) * 4, 0.8, Math.sin(a) * 4), life: 1.6, size: 1.6, sizeEnd: 4.5, color: 0x7a6852, alpha: 0.5, alphaEnd: 0, drag: 2.5, fadeIn: 0.05 });
+      this.g.fx.dust.spawn({ pos: new THREE.Vector3(p.x, gy + 0.3, p.z), vel: new THREE.Vector3(Math.cos(a) * 5 * k, 0.6 + Math.random(), Math.sin(a) * 5 * k), life: 1.4 + run, size: 1.6, sizeEnd: 5.5 * k, color: 0x7a6852, colorEnd: 0x9a8a74, alpha: 0.55, alphaEnd: 0, drag: 2.4, fadeIn: 0.04 });
     }
+    for (let i = 0; i < 3 + run * 4; i++) this.g.fx.sparks.spawn({ pos: new THREE.Vector3(p.x, gy + 0.4, p.z), vel: new THREE.Vector3((Math.random() - 0.5) * 6, 3 + Math.random() * 4, (Math.random() - 0.5) * 6), life: 0.6, size: 0.14, color: 0x5a4a3a, alpha: 1, alphaEnd: 0, gravity: 20, stretch: 0.02 });
+    this.g.fx.decal(new THREE.Vector3(p.x, gy, p.z), 2.2);
     this.g.audio.scorePulse();
   }
 
@@ -155,6 +162,12 @@ export class Player implements Damageable {
     this.vel.x += (wish.x - this.vel.x) * Math.min(1, accel * dt * 0.6);
     this.vel.z += (wish.z - this.vel.z) * Math.min(1, accel * dt * 0.6);
     if (sprint && wish.lengthSq() > 0) this.heat += 2.5 * dt;
+    // sprint: wider FOV, back thruster exhaust trail
+    const spd = Math.hypot(this.vel.x, this.vel.z);
+    if (sprint && spd > PLAYER.walkSpeed) {
+      this.rig.fovKick = Math.max(this.rig.fovKick, 6 * Math.min(1, (spd - PLAYER.walkSpeed) / 5));
+      if (Math.random() < dt * 22) { const b = this.body.boneWorld('Spine02', new THREE.Vector3()); b.y += 0.5; this.g.fx.smoke.spawn({ pos: b, vel: this.vel.clone().multiplyScalar(-0.2).setY(1.5), life: 1.2, size: 1.2, sizeEnd: 4, color: 0x8a8278, alpha: 0.28, alphaEnd: 0, drag: 1.5, fadeIn: 0.05 }); }
+    }
 
     // --- jump jets
     const jetting = canAct && inp.down('Space') && this.fuel > 0;

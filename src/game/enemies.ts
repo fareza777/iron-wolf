@@ -64,7 +64,7 @@ export abstract class Enemy implements Damageable {
   protected tickFlash(dt: number) {
     if (this.flashT <= 0) return;
     this.flashT = Math.max(0, this.flashT - dt * 6);
-    for (const m of this.mats) m.emissive.setRGB(this.flashT * 0.8, this.flashT * 0.3, this.flashT * 0.08);
+    for (const m of this.mats) m.emissive.setRGB(this.flashT * 0.28, this.flashT * 0.1, this.flashT * 0.03);
   }
   abstract update(dt: number): void;
   dispose() { this.g.scene.remove(this.root); }
