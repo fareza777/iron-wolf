@@ -38,7 +38,11 @@ export class Assets {
       jobs.push(track(this.gltf.loadAsync(`models/${n}.glb`).then((g) => {
         g.scene.traverse((o) => {
           const m = o as THREE.Mesh;
-          if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; sanitizeNormals(m.geometry); }
+          if (m.isMesh) {
+            m.castShadow = true; m.receiveShadow = true; sanitizeNormals(m.geometry);
+            const mat = m.material as THREE.MeshStandardMaterial;
+            for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap]) if (t) t.anisotropy = gl.capabilities.getMaxAnisotropy();
+          }
         });
         this.models.set(n, g);
       }).catch(() => console.warn('missing model', n))));

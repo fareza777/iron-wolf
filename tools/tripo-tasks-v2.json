@@ -1,0 +1,21 @@
+{
+ "image_to_model": {
+  "player_mech": "01a2532d-59ec-7671-83d9-00147567853f",
+  "boss_mech": "01a2532d-5e5e-7cc2-bbea-e36cc78ff119",
+  "scout_mech": "01a2532d-63a5-71dd-9b82-08ee04fbe1fb",
+  "hover_tank": "01a2532d-6ae7-7124-a76c-d27ceeba4014",
+  "drone": "01a2532d-6f13-7825-85f6-546b37c9fafc"
+ },
+ "models": {
+  "player_mech": "01a2532e-a8d4-7c6f-a4a3-d119159e8efe",
+  "boss_mech": "01a2532e-c973-77d6-9624-49ea85020847",
+  "scout_mech": "01a2532e-6bfc-7651-855e-6189ae9c48b7",
+  "hover_tank": "01a2532e-9be0-7169-9c02-48aeb9f4a5ad",
+  "drone": "01a2532e-83ca-72ba-b1b5-31ff59521af8"
+ },
+ "rigged": {
+  "player_mech": "01a25330-d76e-7f16-b558-e1c865f1b6cd",
+  "boss_mech": "01a25330-ee79-79a5-9ece-b6521769f061",
+  "scout_mech": "01a25330-c556-71aa-9d41-fbbc06d34ff6"
+ }
+}

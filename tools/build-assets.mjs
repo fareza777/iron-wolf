@@ -8,11 +8,11 @@ import { mat4, vec3 } from 'gl-matrix';
 import fs from 'node:fs';
 
 const ASSETS = {
-  player_mech: { src: 'player_mech_anim', tex: 2048, ratio: 0.45 },
-  boss_mech: { src: 'boss_mech_anim', tex: 2048, ratio: 0.45 },
-  scout_mech: { src: 'scout_mech_anim', tex: 1024, ratio: 0.35 },
-  hover_tank: { src: 'hover_tank', tex: 1024, ratio: 0.25 },
-  drone: { src: 'drone', tex: 1024, ratio: 0.25 },
+  player_mech: { src: 'player_mech_anim', tex: 2048, ratio: 0.45, q: 92 },
+  boss_mech: { src: 'boss_mech_anim', tex: 2048, ratio: 0.45, q: 92 },
+  scout_mech: { src: 'scout_mech_anim', tex: 2048, ratio: 0.4, q: 90 },
+  hover_tank: { src: 'hover_tank', tex: 2048, ratio: 0.45, q: 90 },
+  drone: { src: 'drone', tex: 1024, ratio: 0.45, q: 90 },
   ruin_building: { src: 'ruin_building', tex: 1024, ratio: 0.18 },
   wrecked_car: { src: 'wrecked_car', tex: 1024, ratio: 0.12 },
   container: { src: 'container', tex: 1024, ratio: 0.18 },
@@ -90,7 +90,7 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     transforms.push(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: cfg.ratio, error: 0.015 }));
   }
   transforms.push(
-    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: 82 }),
+    textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: cfg.q ?? 86 }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
   );
   await doc.transform(...transforms);
