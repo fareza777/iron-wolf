@@ -16,3 +16,20 @@
 - URL flags: `?qa` exposes `window.__qa`, `?record` fixed-step capture mode, `?autopilot`, `?ao` enables N8AO (off by default: artifacts).
 - Gotchas: ToneMappingEffect must be its own EffectPass before contrast/saturation (negative values -> white blotches). DOF `focusDistance` is in world units. Use `later()` (src/core/schedule.ts) not setTimeout in gameplay.
 - Unreal trailer: scripts in `tools/ue/` (import_assets, build_scene, sequence, render) run via `unreal__system_control` execute_python with `exec(open(path).read())`; MCP output is truncated, scripts write `tools/ue/out.txt`. MRQ output -> `tools/ue/render/<shot>/*.jpeg`.
+
+## Handoff (state at end of session 1)
+- Repo: https://github.com/fareza777/iron-wolf (branch `main`). Story/script: `docs/STORY.md`. Concept art: `assets/concept/`.
+- Secrets: `.env.local` (gitignored) holds `ELEVENLABS_API_KEY` and `FAL_KEY`. Never print or commit them.
+- Asset gen scripts: `tools/gen_concepts.py` (fal flux-pro ultra), `tools/gen_sfx.py` (ElevenLabs sound-generation). Tripo IDs for the v2 art: `tools/tripo-tasks-v2.json` (old v1 raws kept as `tools/raw/*_v1.glb`).
+- Rig/anim: `src/game/procedural.ts` (MechRig): bind-pose based hinge gait, soles pinned to terrain (`soles`/`groundAdj`), combat-ready arm raise on `kick()`, torso recoil. Concept-art rigs are already A-pose; do NOT re-add T-pose arm drops.
+- Render: `src/core/renderer.ts` (DPR up to 1.5, adaptive 0.75..1.5, N8AO default on, `?noao` to disable), `src/core/grade.ts` (separate convolution pass: CAS sharpen + split-tone grade).
+- QA scripts: `tools/qa-overhaul.mjs` (FPS + screenshots, `QAFLAGS=...`), `tools/qa-arms.mjs`, `tools/qa-gait2.mjs`, `tools/qa.mjs full`. Last: ~47 fps headless 1280x720, mission completes, 0 console errors.
+- Screen timelapse may still be recording via ffmpeg gdigrab to `G:\My Drive\F7 Developer - Content\Devin Promo\progress\`.
+- rust-blender-mcp v0.5.0 installed (`devin mcp add -s user rust-blender -- rust-blender-mcp`, extension installed into Blender). Needs a fresh session to load; enable the MCP extension in Blender (N panel > MCP).
+
+### Next steps (user requests not done yet)
+1. Use rust-blender MCP to improve props/environment: sharper textures, fix building bases floating/sinking, add detail; re-export via `tools/build-assets.mjs`.
+2. World: landmarks from the script (giant refinery spires, overpass), denser city dressing, more dramatic sky.
+3. More cinematic mech walk/run (consider pro animation clips) and keep cockpit mode (V) polished.
+4. Recover FPS toward 55-60 (p95 spikes ~38 ms).
+5. Re-record gameplay + Devin promo clip + jam trailer only after the user approves (`tools/record.mjs`, `tools/video/make_promo.py`, `tools/video/make_trailer.py`).
