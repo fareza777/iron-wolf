@@ -182,6 +182,8 @@ export class Effects {
   }
 
   private ambT = 0;
+  private mistT = 0;
+  sparkPts: THREE.Vector3[] = [];
   private artyT = 4;
   onDistantBoom?: (pos: THREE.Vector3) => void;
   /** Wind-blown dust sheets near the player + distant artillery flashes on the horizon. */
@@ -192,6 +194,22 @@ export class Effects {
       const p = center.clone().add(V().set(rnd(-45, 25), 0, rnd(-45, 45)));
       p.y = heightAt(p.x, p.z) + rnd(0.3, 2.5);
       this.dust.spawn({ pos: p, vel: V().set(rnd(6, 11), rnd(0, 0.6), rnd(-1.5, 1.5)), life: rnd(2.5, 4), size: rnd(3, 6), sizeEnd: rnd(9, 15), color: 0x9a8670, colorEnd: 0xa89680, alpha: 0.16, alphaEnd: 0, drag: 0.1, rotVel: rnd(-0.3, 0.3), fadeIn: 0.8 });
+    }
+    // low rolling ground mist
+    this.mistT -= dt;
+    if (this.mistT <= 0) {
+      this.mistT = 0.22;
+      const m = center.clone().add(V().set(rnd(-70, 40), 0, rnd(-70, 70)));
+      m.y = heightAt(m.x, m.z) + rnd(0.5, 2.0);
+      this.dust.spawn({ pos: m, vel: V().set(rnd(2.5, 4.5), 0, rnd(-0.6, 0.6)), life: rnd(7, 10), size: rnd(16, 24), sizeEnd: rnd(28, 40), color: 0xb7a48e, colorEnd: 0xc2b29e, alpha: 0.075, alphaEnd: 0, drag: 0.02, rotVel: rnd(-0.08, 0.08), fadeIn: 2.5 });
+    }
+    // broken streetlight sparks
+    if (this.sparkPts.length && Math.random() < dt * 0.9) {
+      const sp = this.sparkPts[Math.floor(Math.random() * this.sparkPts.length)];
+      if (sp.distanceTo(center) < 160) {
+        for (let i = 0; i < 14; i++) this.sparks.spawn({ pos: sp, vel: V().set(rnd(-4, 4), rnd(-2, 5), rnd(-4, 4)), life: rnd(0.5, 1.2), size: 0.12, color: 0xfff0b0, colorEnd: 0xff7020, alpha: 2.2, alphaEnd: 0, gravity: 18, stretch: 0.05 });
+        this.flash(sp, 60, 0.12, 0xbfe6ff);
+      }
     }
     this.artyT -= dt;
     if (this.artyT <= 0) {

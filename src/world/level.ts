@@ -174,6 +174,8 @@ export class Level {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 3.6), poleMat); arm.position.set(0, 13.8, 1.6); g.add(arm);
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb454).multiplyScalar(2.8), toneMapped: false }));
     lamp.position.set(0, 13.6, 3.1); g.add(lamp);
+    g.updateMatrixWorld(true);
+    if (Math.abs(x * 7 + z) % 3 < 1) this.fx.sparkPts.push(lamp.getWorldPosition(new THREE.Vector3()));
     this.group.add(g);
   }
 
@@ -255,8 +257,9 @@ export class Level {
     this.flush();
 
     // Grounded wreck fires (small, crisp, atmospheric — never blinding)
-    const fires: [number, number, number][] = [[-24, 245, 0.85], [26, 200, 0.8], [38, 20, 0.9], [-32, -15, 0.85], [4, -172, 0.9], [54, -165, 1.0]];
-    fires.forEach(([x, z, s], i) => this.fx.addFire(new THREE.Vector3(x, heightAt(x, z) + 1.2, z), s, Infinity, i < 3));
+    const fires: [number, number, number][] = [[-24, 245, 0.85], [26, 200, 0.8], [38, 20, 0.9], [-32, -15, 0.85], [4, -172, 0.9], [54, -165, 1.0],
+      [11, 238, 0.5], [-13, 192, 0.55], [14, 122, 0.5], [-12, 82, 0.5], [18, -12, 0.55], [-16, -88, 0.5], [-34, -40, 0.7], [-16, -150, 0.7]];
+    fires.forEach(([x, z, s], i) => this.fx.addFire(new THREE.Vector3(x, heightAt(x, z) + 1.0, z), s, Infinity, i < 6 || i % 3 === 0));
 
     // Distant horizon smoke plumes ONLY on the outer valley rim (never blocking street combat!)
     const columns: [number, number, number][] = [[-230, 80, 1.8], [240, -50, 2.0], [-160, -320, 2.0], [210, -290, 1.9], [250, 170, 1.6]];

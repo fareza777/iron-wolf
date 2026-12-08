@@ -170,13 +170,13 @@ export class Player implements Damageable {
     this.vy -= PLAYER.gravity * dt;
     this.vy = Math.min(this.vy, 14);
 
-    if (rig.cinematic) { this.vy = 0; this.vel.set(0, 0, 0); }
+    if (rig.cinematic && !this.controllable) { this.vy = 0; this.vel.set(0, 0, 0); }
     else { this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt; this.pos.y += this.vy * dt; }
     g.level.resolve(this.pos, 4, this.body.height);
     const r = Math.hypot(this.pos.x, this.pos.z);
     if (r > 320) { this.pos.x *= 320 / r; this.pos.z *= 320 / r; }
     const gh = heightAt(this.pos.x, this.pos.z);
-    if (this.pos.y <= gh && !rig.cinematic) {
+    if (this.pos.y <= gh && (!rig.cinematic || this.controllable)) {
       if (!this.grounded && this.vy < -8) this.land(-this.vy);
       this.pos.y = gh; this.vy = 0; this.grounded = true;
     } else if (this.pos.y > gh + 0.3) this.grounded = false;
