@@ -183,15 +183,11 @@ export class MechRig {
       const upper = this.bone(`${side}_Upperarm`);
       const fore = this.bone(`${side}_Forearm`);
       // sign = +1 for Left (+X in T-pose), -1 for Right (-X in T-pose)
-      // Drop arm from T-pose down toward torso sides (roll around torsoFwd)
-      rotateInRootSpace(this.root, upper, torsoFwd, -sign * 0.72);
-      // Angle upper arm slightly forward around Y
-      rotateInRootSpace(this.root, upper, Y, -sign * 0.24);
-      // Pitch upper arm to track aim + recoil kick
-      rotateInRootSpace(this.root, upper, torsoRight, -0.14 - aimP * 0.45 + recoil * 0.22 + swing);
-      // Bend forearm forward so weapon barrels aim dead ahead
-      rotateInRootSpace(this.root, fore, Y, -sign * 0.65);
-      rotateInRootSpace(this.root, fore, torsoRight, -0.14 - aimP * 0.3 + recoil * 0.15);
+      // Concept-art rigs are already in a combat A-pose: keep the bind pose, only add
+      // aim pitch, walk swing and recoil around the torso's lateral axis (no inward twist).
+      void torsoFwd; void sign;
+      rotateInRootSpace(this.root, upper, torsoRight, -aimP * 0.35 + recoil * 0.16 + swing);
+      rotateInRootSpace(this.root, fore, torsoRight, -0.1 - aimP * 0.2 + recoil * 0.1);
     };
     poseArm('R', -1, this.recoil[0], walkArmSwing);
     poseArm('L', 1, this.recoil[1], -walkArmSwing);

@@ -24,7 +24,7 @@ export class Renderer {
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.gl.toneMapping = THREE.NoToneMapping;
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
-    this.pixelRatio = Math.min(window.devicePixelRatio, 1);
+    this.pixelRatio = Math.min(window.devicePixelRatio, 1.5);
     this.gl.setPixelRatio(this.pixelRatio);
 
     this.camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.35, 2200);
@@ -33,7 +33,7 @@ export class Renderer {
     this.composer.addPass(new RenderPass(scene, this.camera));
     if (!new URLSearchParams(location.search).has('noao')) {
       const ao = new N8AOPostPass(scene, this.camera, innerWidth, innerHeight);
-      Object.assign(ao.configuration, { aoRadius: 4, distanceFalloff: 1.5, intensity: 2.2, gammaCorrection: false, halfRes: true, aoSamples: 8, denoiseSamples: 4, denoiseRadius: 6, color: new THREE.Color(0x0c0907) });
+      Object.assign(ao.configuration, { aoRadius: 4, distanceFalloff: 1.5, intensity: 2.2, gammaCorrection: false, halfRes: true, aoSamples: 6, denoiseSamples: 4, denoiseRadius: 6, color: new THREE.Color(0x0c0907) });
       this.composer.addPass(ao);
     }
 
@@ -47,7 +47,8 @@ export class Renderer {
     this.chroma = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0, 0), radialModulation: true, modulationOffset: 0.4 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     const vignette = new VignetteEffect({ offset: 0.34, darkness: 0.52 });
-    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.chroma, tone, new GradeEffect(), vignette));
+    this.composer.addPass(new EffectPass(this.camera, this.bloom, this.chroma, tone, vignette));
+    this.composer.addPass(new EffectPass(this.camera, new GradeEffect()));
 
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -79,13 +80,13 @@ export class Renderer {
 
   private adaptResolution(dt: number) {
     this.frameTimes.push(dt);
-    if (this.frameTimes.length < 30) return;
+    if (this.frameTimes.length < 45) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
-    const max = Math.min(window.devicePixelRatio, 1);
+    const max = Math.min(window.devicePixelRatio, 1.5);
     let next = this.pixelRatio;
-    if (avg > 1 / 52) next = Math.max(0.65, this.pixelRatio - 0.08);
-    else if (avg < 1 / 58) next = Math.min(max, this.pixelRatio + 0.05);
+    if (avg > 1 / 50) next = Math.max(0.75, this.pixelRatio - 0.05);
+    else if (avg < 1 / 56) next = Math.min(max, this.pixelRatio + 0.05);
     if (Math.abs(next - this.pixelRatio) > 0.01) { this.pixelRatio = next; this.resize(); }
   }
 }
