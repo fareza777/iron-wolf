@@ -46,12 +46,13 @@ export class MechBody {
         const mat = (m.material as THREE.MeshStandardMaterial).clone();
         if (opts.tint !== undefined) mat.color.multiply(new THREE.Color(opts.tint));
         mat.emissive = new THREE.Color(0x000000);
-        mat.envMapIntensity = 1.1;
-        mat.roughness = THREE.MathUtils.clamp(mat.roughness, 0.32, 0.8);
-        mat.metalness = Math.max(mat.metalness, 0.45);
+        mat.envMapIntensity = 0.7;
         mat.color.multiply(new THREE.Color(opts.friendly ? 0xd4d4cc : 0xd0ccc8));
-        if (mat.normalMap) mat.normalScale.set(1.6, 1.6);
-        repairTripoTexture(mat, 'mech');
+        if (mat.normalMap) mat.normalScale.set(1.8, 1.8);
+        m.geometry.computeBoundingBox();
+        const gb = m.geometry.boundingBox!;
+        const gh = gb.max.y - gb.min.y;
+        repairTripoTexture(mat, 'mech', false, [gb.min.y + gh * 0.02, gb.min.y + gh * 0.24]);
         m.material = mat;
         this.mats.push(mat);
       }

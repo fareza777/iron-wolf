@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { Damageable, Game, Team } from './context';
 import { heightAt, normalAt } from '../world/terrain';
+import { BeamFx } from '../vfx/beam';
 
 interface Bullet { pos: THREE.Vector3; vel: THREE.Vector3; dmg: number; team: Team; life: number; kind: 'shell' | 'bolt'; color: number; size: number }
 interface Missile { pos: THREE.Vector3; vel: THREE.Vector3; dmg: number; team: Team; life: number; target?: Damageable; aim: THREE.Vector3; turn: number; speed: number; wobble: number; arm: number }
-interface Beam { mesh: THREE.Mesh; t: number; dur: number }
 
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmpC = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -12,13 +12,13 @@ const UP = new THREE.Vector3(0, 1, 0);
 export class Projectiles {
   private bullets: Bullet[] = [];
   private missiles: Missile[] = [];
-  private beams: Beam[] = [];
-  private beamGeo = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  private beams: BeamFx;
   private missileMesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
   onPlayerHit?: (kill: boolean) => void;
 
   constructor(private g: Game) {
+    this.beams = new BeamFx(g.scene);
     const geo = new THREE.CylinderGeometry(0.18, 0.22, 1.6, 6).rotateX(Math.PI / 2);
     this.missileMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x4a4a46, metalness: 0.6, roughness: 0.5 }), 128);
     this.missileMesh.count = 0; this.missileMesh.frustumCulled = false;
@@ -36,15 +36,11 @@ export class Projectiles {
   }
 
   /** Instant hit-scan beam with visual. Returns hit point. */
-  beam(from: THREE.Vector3, dir: THREE.Vector3, range: number, dmg: number, team: Team, color: number, width: number, dur = 0.12) {
+  beam(from: THREE.Vector3, dir: THREE.Vector3, range: number, dmg: number, team: Team, color: number, width: number, dur = 0.12, key?: string) {
     const hit = this.raycast(from, dir, range, team);
     const end = hit ? hit.point : from.clone().addScaledVector(dir, range);
     const len = from.distanceTo(end);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const core = new THREE.Mesh(this.beamGeo, mat);
-    core.position.copy(from); core.lookAt(end); core.scale.set(width, width, len);
-    this.g.scene.add(core);
-    this.beams.push({ mesh: core, t: 0, dur });
+    if (len > 0.1) this.beams.add(from, end, color, width, dur, key);
     if (hit) {
       if (hit.target && dmg > 0) { hit.target.damage(dmg, hit.point); if (team === 'player') this.registerPlayerHit(hit.target); }
       this.g.fx.impact(hit.point, hit.normal, !!hit.target?.metal, 1.4);
@@ -158,19 +154,12 @@ export class Projectiles {
     }
     this.missileMesh.count = n; this.missileMesh.instanceMatrix.needsUpdate = true;
 
-    for (let i = this.beams.length - 1; i >= 0; i--) {
-      const b = this.beams[i];
-      b.t += dt;
-      const k = 1 - b.t / b.dur;
-      if (k <= 0) { this.g.scene.remove(b.mesh); (b.mesh.material as THREE.Material).dispose(); this.beams.splice(i, 1); continue; }
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = k;
-    }
+    this.beams.update(dt);
   }
 
   clear() {
     this.bullets.length = 0; this.missiles.length = 0;
-    for (const b of this.beams) this.g.scene.remove(b.mesh);
-    this.beams.length = 0;
+    this.beams.clear();
   }
 }
 export { UP };

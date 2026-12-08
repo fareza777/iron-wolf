@@ -10,9 +10,9 @@ export interface Collider { x: number; z: number; hx: number; hz: number; c: num
  * Tripo leaves texels it never saw (roofs, undersides) flat white with black seams; paint them as grimy metal/concrete.
  * With `dust`, instanced props get a dusty tint near their ground line (per-instance `instBase` terrain height).
  */
-export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' | 'city' = 'prop', dust = false) {
+export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' | 'city' = 'prop', dust = false, mechDust?: [number, number]) {
   if (mode === 'city') mat.aoMapIntensity = 0.6;
-  mat.customProgramCacheKey = () => 'tripo-' + mode + (dust ? '-dust' : '');
+  mat.customProgramCacheKey = () => 'tripo-' + mode + (dust ? '-dust' : '') + (mechDust ? '-md' + mechDust.join(',') : '');
   mat.onBeforeCompile = (sh) => {
     if (dust) {
       sh.vertexShader = sh.vertexShader
@@ -49,9 +49,21 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
         float dDust = (1.0 - smoothstep(0.0, 2.2, vDHeight)) * 0.5;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.21, 0.16), dDust);` : ''}`);
     if (mode === 'mech') {
-      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float rimF = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        totalEmissiveRadiance += vec3(1.0, 0.65, 0.35) * rimF * 0.3;`);
+      // painted armour, not chrome: clamp the glossy/metal extremes Tripo bakes in
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor * 1.15, 0.5, 0.95);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = min(metalnessFactor, 0.55) * 0.75;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimF = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 4.0);
+        totalEmissiveRadiance += vec3(0.55, 0.5, 0.45) * rimF * 0.06;`);
+      if (mechDust) {
+        // dust and dried mud climbing the feet and shins (bind-pose height, so it sticks to the armour while walking)
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vMDust;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>\n vMDust = 1.0 - smoothstep(${mechDust[0].toFixed(4)}, ${mechDust[1].toFixed(4)}, position.y);`);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vMDust;')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 1.0, vMDust * 0.8);');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.2, 0.15, 0.1), vMDust * 0.7);');
+      }
     }
   };
 }

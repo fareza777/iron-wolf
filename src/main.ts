@@ -44,6 +44,7 @@ async function boot() {
     assets.load(renderer.gl, (f) => { pa = f; prog(); }),
     audio.load((f) => { pb = f; prog(); }),
   ]);
+  cockpit3D.init(assets);
   $('load-text').textContent = 'COMPILING SHADERS…';
 
   const pmrem = new THREE.PMREMGenerator(renderer.gl);
@@ -194,7 +195,6 @@ async function boot() {
     audio.setListener(renderer.camera.position);
     const inCockpit = player.rig.cockpit && !player.rig.cinematic;
     cockpit3D.setVisible(inCockpit);
-    cockpit3D.update(rawDt, input.mouseDX, Math.hypot(player.vel.x, player.vel.z), player.heat / 100, player.armor / PLAYER.armor < 0.25);
     if (playing) {
       const blips: RadarBlip[] = [];
       for (const e of mission.enemies) {
@@ -207,8 +207,13 @@ async function boot() {
       if (player.lockTarget && player.lockTarget.alive) {
         const lt = player.lockTarget as Enemy;
         const lp = lt.center(new THREE.Vector3());
-        lock = { pos: lp, done: player.lockProgress >= 1, name: lt.label ?? 'TARGET', hpFrac: lt.maxHp ? lt.hp / lt.maxHp : 1, dist: lp.distanceTo(player.pos) };
+        lock = { pos: lp, done: player.lockProgress >= 1, progress: player.lockProgress, name: lt.label ?? 'TARGET', hpFrac: lt.maxHp ? lt.hp / lt.maxHp : 1, dist: lp.distanceTo(player.pos) };
       }
+      cockpit3D.update(rawDt, input.mouseDX, {
+        armor: player.armor / PLAYER.armor, heat: player.heat, fuel: player.fuel / PLAYER.jetFuel, missileCd: Math.max(0, player.missileCd),
+        laserCd: Math.max(0, player.laserCd), shutdown: player.shutdown > 0, lock, blips, yaw: player.rig.yaw, playerPos: player.pos,
+        speed: Math.hypot(player.vel.x, player.vel.z),
+      });
       hud.update(rawDt, {
         armor: player.armor / PLAYER.armor, heat: player.heat, fuel: player.fuel / PLAYER.jetFuel,
         missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd), shutdown: player.shutdown > 0,

@@ -8,11 +8,11 @@ import { mat4, vec3 } from 'gl-matrix';
 import fs from 'node:fs';
 
 const ASSETS = {
-  player_mech: { src: 'player_mech_anim', tex: 2048, ratio: 0.45, q: 92 },
-  boss_mech: { src: 'boss_mech_anim', tex: 2048, ratio: 0.45, q: 92 },
-  scout_mech: { src: 'scout_mech_anim', tex: 2048, ratio: 0.4, q: 90 },
-  hover_tank: { src: 'hover_tank', tex: 2048, ratio: 0.45, q: 90 },
-  drone: { src: 'drone', tex: 1024, ratio: 0.45, q: 90 },
+  player_mech: { src: 'player_mech_anim', tex: 2048, ratio: 0.85, q: 92, ao: 0.6 },
+  boss_mech: { src: 'boss_mech_anim', tex: 2048, ratio: 0.75, q: 92, ao: 0.6 },
+  scout_mech: { src: 'scout_mech_anim', tex: 2048, ratio: 0.6, q: 90, ao: 0.6 },
+  hover_tank: { src: 'hover_tank', tex: 2048, ratio: 0.45, q: 90, ao: 0.55 },
+  drone: { src: 'drone', tex: 1024, ratio: 0.45, q: 90, ao: 0.55 },
   // ao: strength of the Blender-baked ground/cavity AO (tools/raw/bake/<src>_ao.png) multiplied into base colour
   ruin_building: { src: 'ruin_building', tex: 2048, ratio: 0.24, ao: 0.7, q: 88 },
   ruin_building_far: { src: 'ruin_building', tex: 512, ratio: 0.07, ao: 0.7 },
@@ -28,6 +28,8 @@ const ASSETS = {
   debris: { src: 'debris', tex: 1024, q: 86 },
   // Blender city kit (tools/blender/gen_buildings.py): tiling Poly Haven PBR + 2048 baked grime/AO lightmaps (occlusion slot)
   buildings: { src: 'buildings', tex: 1024, occ: 2048, q: 86 },
+  // Blender cockpit (tools/blender/gen_cockpit.py): AO lightmap in the occlusion slot, live MFD screens swapped in at runtime
+  cockpit: { src: 'cockpit', tex: 1024, occ: 1024, q: 88, keepAttr: true },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],
@@ -107,7 +109,8 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     console.log('ue', key, (fs.statSync(`tools/ue/${key}.glb`).size / 1024 / 1024).toFixed(2), 'MB');
     continue;
   }
-  const transforms = [dedup(), prune(), resample()];
+  // keepAttributes: the cockpit MFD quads need their UVs although their Blender material has no texture
+  const transforms = [dedup(), prune({ keepAttributes: !!cfg.keepAttr }), resample()];
   if (cfg.ratio && cfg.ratio < 1) {
     transforms.push(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: cfg.ratio, error: 0.015 }));
   }

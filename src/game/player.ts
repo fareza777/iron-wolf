@@ -193,6 +193,7 @@ export class Player implements Damageable {
       if (!this.grounded && this.vy < -8) this.land(-this.vy);
       this.pos.y = gh; this.vy = 0; this.grounded = true;
     } else if (this.pos.y > gh + 0.3) this.grounded = false;
+    else this.grounded = true; // scripted cinematics place the mech on the ground themselves
 
     // --- torso twist toward aim; legs follow when beyond the limit
     let twist = wrap(rig.yaw - this.legYaw);
@@ -227,11 +228,10 @@ export class Player implements Damageable {
       this.laserT -= dt;
       const from = this.muzzle('laser', new THREE.Vector3());
       const ldir = this.aimPoint.clone().sub(from).normalize();
-      const lr = this.proj.beam(from, ldir, WEAPONS.laser.range, WEAPONS.laser.dps * dt, 'player', 0xff2a1a, 0.7, 0.05);
-      this.proj.beam(from, ldir, WEAPONS.laser.range, 0, 'player', 0xfff0e0, 0.22, 0.05);
-      g.fx.glow.spawn({ pos: lr.end, life: 0.06, size: 9, color: 0xff5030, alpha: 1.6, alphaEnd: 0 });
-      if (Math.random() < 0.5) g.fx.impact(lr.end, ldir.clone().negate(), true, 1.2);
-      g.fx.glow.spawn({ pos: from, life: 0.05, size: 5, color: 0xff5a40, alpha: 1.5, alphaEnd: 0 });
+      const lr = this.proj.beam(from, ldir, WEAPONS.laser.range, WEAPONS.laser.dps * dt, 'player', 0xff3a1c, 0.85, 0.05, 'player-laser');
+      if (lr.hit) g.fx.laserHit(lr.end, lr.hit.normal, dt, !!lr.hit.target?.metal);
+      g.fx.glow.spawn({ pos: from, life: 0.05, size: 3.2 + Math.random() * 1.6, color: 0xff6a40, alpha: 1.8, alphaEnd: 0 });
+      g.fx.glow.spawn({ pos: from, life: 0.04, size: 1.2, color: 0xffffff, alpha: 2.2, alphaEnd: 0 });
       this.body.rig.kick(1, 0.35);
       g.fx.shake = Math.max(g.fx.shake, 0.14);
     }

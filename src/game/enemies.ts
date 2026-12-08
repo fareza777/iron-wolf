@@ -205,8 +205,7 @@ export class HoverTank extends Enemy {
       if (this.charge >= 1.6) {
         this.charge = -1; (this.chargeLine.material as THREE.MeshBasicMaterial).opacity = 0;
         const dir = aimPt.clone().add(new THREE.Vector3(rnd(-1.5, 1.5), rnd(-1, 1), rnd(-1.5, 1.5))).sub(from).normalize();
-        this.proj.beam(from, dir, 500, 60, 'enemy', 0x7fd6ff, 0.5, 0.35);
-        this.proj.beam(from, dir, 500, 0, 'enemy', 0xffffff, 0.18, 0.25);
+        this.proj.beam(from, dir, 500, 60, 'enemy', 0x6fc8ff, 0.55, 0.45);
         this.g.fx.muzzle(from, dir, 1.6, 0x88ddff);
         this.g.audio.play('laser', { pos: from, volume: 1, rate: 0.6, range: 260 });
         this.vel.addScaledVector(dir, -6);

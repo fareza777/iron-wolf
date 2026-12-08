@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const $ = (id: string) => document.getElementById(id)!;
 
 export interface RadarBlip { x: number; z: number; kind: 'drone' | 'tank' | 'scout' | 'boss' | 'repair' }
-export interface LockInfo { pos: THREE.Vector3; done: boolean; name: string; hpFrac: number; dist: number }
+export interface LockInfo { pos: THREE.Vector3; done: boolean; name: string; hpFrac: number; dist: number; progress: number }
 
 export class Hud {
   private root = $('hud');
@@ -24,7 +24,7 @@ export class Hud {
     $('skip-hint').classList.toggle('hidden', !(on && skippable));
   }
   fade(toBlack: boolean) { $('fade').style.opacity = toBlack ? '1' : '0'; }
-  setCockpit(on: boolean) { $('cockpit').classList.toggle('hidden', !on); }
+  setCockpit(on: boolean) { $('cockpit').classList.toggle('hidden', !on); this.root.classList.toggle('in-cockpit', on); }
 
   objective(text: string) {
     const el = $('obj-text');
@@ -107,6 +107,10 @@ export class Hud {
         $('lock-name').textContent = s.lock.name;
         $('lock-dist').textContent = `${Math.round(s.lock.dist)}M`;
         ($('lock-hp') as HTMLElement).style.width = `${Math.max(0, s.lock.hpFrac) * 100}%`;
+        const pr = THREE.MathUtils.clamp(s.lock.progress, 0, 1);
+        ($('lock-arc') as unknown as SVGCircleElement).style.strokeDashoffset = `${238.8 * (1 - pr)}`;
+        if (!s.lock.done) ($('lock-brackets') as unknown as SVGGElement).style.transform = `scale(${1.9 - pr * 0.9})`;
+        else ($('lock-brackets') as unknown as SVGGElement).style.transform = '';
       } else lock.classList.add('hidden');
     } else lock.classList.add('hidden');
 

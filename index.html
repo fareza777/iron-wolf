@@ -33,7 +33,18 @@
   <div id="hud" class="hidden">
     <div id="cinebars"><div class="bar top"></div><div class="bar bottom"></div></div>
     <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div><div id="hitmarker"></div><div id="dmg-dir"></div></div>
-    <div id="lock" class="hidden"><div id="lock-box"></div><div id="lock-info"><span id="lock-name"></span><span id="lock-dist"></span><div class="lock-bar"><div id="lock-hp"></div></div></div></div>
+    <div id="lock" class="hidden">
+      <svg id="lock-svg" viewBox="-60 -60 120 120" width="120" height="120">
+        <g id="lock-spin"><circle r="44" class="lk-ring" /><circle r="44" class="lk-ticks" /></g>
+        <circle id="lock-arc" r="38" class="lk-arc" transform="rotate(-90)" />
+        <g id="lock-brackets">
+          <path d="M-30 -18 V-30 H-18 M18 -30 H30 V-18 M30 18 V30 H18 M-18 30 H-30 V18" class="lk-br" />
+        </g>
+        <path d="M0 -10 V-4 M0 4 V10 M-10 0 H-4 M4 0 H10" class="lk-cross" />
+      </svg>
+      <div id="lock-tag">LOCK</div>
+      <div id="lock-info"><i class="lk-lead"></i><span id="lock-name"></span><span id="lock-dist"></span><div class="lock-bar"><div id="lock-hp"></div></div></div>
+    </div>
     <canvas id="radar" width="160" height="160"></canvas>
     <div id="skip-hint" class="hidden">PRESS <b>SPACE</b> TO SKIP</div>
     <div id="objective"><div class="obj-label">OBJECTIVE</div><div id="obj-text"></div></div>

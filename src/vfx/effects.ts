@@ -172,6 +172,23 @@ export class Effects {
     }
   }
 
+  private laserDecalT = 0;
+  /** Sustained laser contact: white-hot molten spot, spark fountain, rising smoke and burn marks on the ground. */
+  laserHit(pos: THREE.Vector3, normal: THREE.Vector3, dt: number, metal: boolean, color = 0xff4a20) {
+    const n = normal.clone();
+    const fl = 0.8 + Math.random() * 0.4;
+    this.glow.spawn({ pos, life: 0.05, size: 2.2 * fl, color: 0xfff4e0, alpha: 2.4, alphaEnd: 0 });
+    this.glow.spawn({ pos, life: 0.08, size: 7.5 * fl, color, alpha: 1.1, alphaEnd: 0 });
+    for (let i = 0; i < 3; i++) {
+      const d = n.clone().add(rndDir().multiplyScalar(0.9)).normalize();
+      this.sparks.spawn({ pos, vel: d.multiplyScalar(rnd(14, 40)), life: rnd(0.2, 0.55), size: 0.16, color: 0xfff2c8, colorEnd: 0xff4a10, alpha: 2.2, alphaEnd: 0, gravity: 28, stretch: 0.07, drag: 0.8 });
+    }
+    if (Math.random() < dt * 14) this.smoke.spawn({ pos, vel: n.clone().multiplyScalar(2).add(new THREE.Vector3(0, 3, 0)), life: 1.4, size: 1.2, sizeEnd: 4.5, color: metal ? 0x2c2a28 : 0x4a3e34, alpha: 0.4, alphaEnd: 0, drag: 1.1, fadeIn: 0.1 });
+    this.laserDecalT -= dt;
+    if (!metal && this.laserDecalT <= 0 && Math.abs(pos.y - heightAt(pos.x, pos.z)) < 1.5) { this.decal(pos, 1.6 + Math.random()); this.laserDecalT = 0.12; }
+    if (Math.random() < dt * 8) this.flash(pos.clone().addScaledVector(n, 1.5), 60, 0.12, color);
+  }
+
   missileTrail(pos: THREE.Vector3, vel: THREE.Vector3) {
     this.fire.spawn({ pos, vel: vel.clone().multiplyScalar(-0.12), life: 0.06, size: 1.3, color: 0xffd898, alpha: 1.4, alphaEnd: 0 });
     this.smoke.spawn({ pos, vel: rndDir().multiplyScalar(0.5), life: rnd(1.1, 1.8), size: 0.65, sizeEnd: 3.0, color: 0xd8d0c6, colorEnd: 0x9c948c, alpha: 0.48, alphaEnd: 0, drag: 0.8, gravity: -0.3, rotVel: rnd(-0.8, 0.8) });

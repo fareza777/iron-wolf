@@ -47,6 +47,15 @@
 - Session-2 promo: `node tools/record.mjs out=tools/capture/s2_stage0 stage=0 seconds=36` (+ stage1, boss with hurtBossAt/killBossAt), `python tools/mixaudio.py <dir> <s>`, `blender -b --python tools/blender/render_diorama.py -- tools/video/tmp/diorama frames=120`, `DUR=8 python tools/video/devin_timelapse_s2.py`, `python tools/video/make_promo_s2.py` -> `G:/My Drive/F7 Developer - Content/Devin Promo/iron_wolf_devin_clip_city.mp4` (+ `_caption.txt`). Do not run interactive Blender rendering during capture (GPU reset killed a capture).
 - Raw desktop recordings (`progress/devin_s2_*.mp4`) capture the whole screen incl. private apps (WhatsApp); never use them in public videos without manual review/cropping.
 
+### Session 2c: movement, mech look, weapons VFX, cockpit (done)
+- Gait (`src/game/procedural.ts`): planted-foot stepping with sagittal two-bone IK (hinge knees). Feet stay fixed in the world during stance, swing on an arc to a Raibert-style landing spot (velocity lead), corrective steps when idle/turning, pelvis drops when a foot is out of reach. Segment angles are measured each frame (body lean changes them). `node tools/gaitshots.mjs` logs foot height/slip + side shots.
+- Intro feet sinking: cinematic mode never set `grounded` (player.ts) and the old sole-pin accumulated while airborne. Fixed; `node tools/introshots.mjs` logs foot heights during the drop.
+- Mechs: Blender cavity AO bake (`tools/blender/bake_ao.py`, rest pose) multiplied into base colour (`ao:` in build-assets); 'mech' shader clamps roughness >= 0.5 and metalness (painted armour, not chrome), weak neutral rim, bind-pose dust on feet/shins. Hero/boss decimation lighter (ratio 0.85 / 0.75). `node tools/mechshots.mjs`.
+- Lasers/railguns: `src/vfx/beam.ts` pooled camera-facing HDR ribbons (white core, glow, flowing pulses); sustained beams use a `key`. `fx.laserHit` = molten spot, sparks, smoke, burn decals.
+- Lock-on: SVG target designator in index.html/style.css (brackets close in with `progress`, spinning ring, progress arc, LOCK tag, info plate).
+- Cockpit: `tools/blender/gen_cockpit.py` -> `cockpit.glb` (AO lightmap); `src/game/cockpit.ts` swaps live canvas MFDs onto `mfd_l/c/r` (needs `keepAttr` in build-assets so prune keeps their UVs; canvas `flipY=false`). Cockpit point lights must stay tiny (inverse-square at 0.3 m). 2D radar/status/weapons hide in cockpit view. `COCKPIT=1 node tools/weaponshots.mjs <dir>`.
+- Terrain rock/mud textures upgraded to Poly Haven 2k.
+
 ### Next steps (user requests not done yet)
 2. World: landmarks from the script (giant refinery spires, overpass), denser city dressing, more dramatic sky.
 3. More cinematic mech walk/run (consider pro animation clips) and keep cockpit mode (V) polished.
