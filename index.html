@@ -20,6 +20,7 @@
       <div class="brand big"><span class="brand-top">IRON</span><span class="brand-bottom">WOLF</span></div>
       <div class="subtitle">CHAPTER ZERO — KESSEL FRONT</div>
       <button id="btn-start" class="btn">DEPLOY</button>
+      <button id="btn-settings" class="btn btn-alt">SOUND</button>
       <div class="controls">
         <div><b>WASD</b> Move</div><div><b>MOUSE</b> Torso / Aim</div>
         <div><b>LMB</b> Autocannon</div><div><b>RMB</b> Missile Salvo</div>
@@ -55,6 +56,18 @@
     <div id="cockpit" class="hidden"></div>
     <div id="titlecard" class="hidden"><div id="tc-small"></div><div id="tc-big"></div></div>
     <div id="fade"></div>
+  </div>
+
+  <div id="settings" class="hidden">
+    <div class="set-panel">
+      <div class="set-title">SOUND SETTINGS</div>
+      <label>MASTER <input type="range" id="vol-master" min="0" max="1" step="0.05"><span></span></label>
+      <label>MUSIC <input type="range" id="vol-music" min="0" max="1" step="0.05"><span></span></label>
+      <label>SFX <input type="range" id="vol-sfx" min="0" max="1" step="0.05"><span></span></label>
+      <label class="set-check">MUTE ALL <input type="checkbox" id="vol-mute"></label>
+      <div class="set-hint">Press <b>P</b> in game to open · <b>M</b> to mute</div>
+      <button id="btn-settings-close" class="btn">RESUME</button>
+    </div>
   </div>
 
   <div id="end" class="screen hidden">

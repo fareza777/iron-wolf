@@ -15,6 +15,8 @@ export class Audio {
   private listenerPos = new THREE.Vector3();
   private lastPlay = new Map<string, number>();
   muted = false;
+  private musicVol!: GainNode;
+  volumes = { master: 0.9, music: 0.6, sfx: 1.0 };
   /** Capture hook: logs every one-shot so footage can be re-scored offline in sync. */
   recorder: ((e: { name: string; idx: number; vol: number; rate: number }) => void) | null = null;
 
@@ -25,7 +27,10 @@ export class Audio {
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.25;
     this.master.connect(comp).connect(this.ctx.destination);
     this.sfx = this.ctx.createGain(); this.sfx.connect(this.master);
-    this.music = this.ctx.createGain(); this.music.gain.value = 0.0; this.music.connect(this.master);
+    this.musicVol = this.ctx.createGain(); this.musicVol.connect(this.master);
+    this.music = this.ctx.createGain(); this.music.gain.value = 0.0; this.music.connect(this.musicVol);
+    try { Object.assign(this.volumes, JSON.parse(localStorage.getItem('iw_audio') ?? '{}')); this.muted = !!JSON.parse(localStorage.getItem('iw_muted') ?? 'false'); } catch { /* defaults */ }
+    this.applyVolumes();
   }
 
   async load(onProgress: (f: number) => void) {
@@ -45,7 +50,13 @@ export class Audio {
 
   resume() { if (this.ctx.state !== 'running') this.ctx.resume(); }
 
-  setMuted(m: boolean) { this.muted = m; this.master.gain.value = m ? 0 : 1; }
+  setMuted(m: boolean) { this.muted = m; localStorage.setItem('iw_muted', JSON.stringify(m)); this.applyVolumes(); }
+  setVolume(k: 'master' | 'music' | 'sfx', v: number) { this.volumes[k] = v; localStorage.setItem('iw_audio', JSON.stringify(this.volumes)); this.applyVolumes(); }
+  private applyVolumes() {
+    this.master.gain.value = this.muted ? 0 : this.volumes.master;
+    this.musicVol.gain.value = this.volumes.music;
+    this.sfx.gain.value = this.volumes.sfx;
+  }
 
   setListener(pos: THREE.Vector3) { this.listenerPos.copy(pos); }
 

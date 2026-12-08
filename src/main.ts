@@ -134,7 +134,35 @@ async function boot() {
     $('end').classList.remove('hidden');
     if (win) crazy.happytime();
   };
-  addEventListener('keydown', (e) => { if (e.code === 'KeyM') audio.setMuted(!audio.muted); });
+  // Sound settings panel (title button or P in game, auto-pauses)
+  const setEl = $('settings');
+  let pausedScale = 1;
+  const syncSettings = () => {
+    for (const k of ['master', 'music', 'sfx'] as const) {
+      const inp = $('vol-' + k) as HTMLInputElement;
+      inp.value = String(audio.volumes[k]);
+      (inp.nextElementSibling as HTMLElement).textContent = `${Math.round(audio.volumes[k] * 100)}`;
+    }
+    ($('vol-mute') as HTMLInputElement).checked = audio.muted;
+  };
+  for (const k of ['master', 'music', 'sfx'] as const) {
+    $('vol-' + k).addEventListener('input', (e) => { audio.setVolume(k, Number((e.target as HTMLInputElement).value)); syncSettings(); });
+  }
+  $('vol-mute').addEventListener('change', (e) => audio.setMuted((e.target as HTMLInputElement).checked));
+  const openSettings = () => {
+    syncSettings(); setEl.classList.remove('hidden');
+    if (playing) { pausedScale = g.timeScale; g.timeScale = 0; input.enabled = false; document.exitPointerLock?.(); }
+  };
+  const closeSettings = () => {
+    setEl.classList.add('hidden');
+    if (playing) { g.timeScale = pausedScale || 1; input.enabled = true; input.lock(); }
+  };
+  $('btn-settings').addEventListener('click', () => { audio.resume(); openSettings(); });
+  $('btn-settings-close').addEventListener('click', closeSettings);
+  addEventListener('keydown', (e) => {
+    if (e.code === 'KeyM') { audio.setMuted(!audio.muted); syncSettings(); }
+    if (e.code === 'KeyP' && playing) setEl.classList.contains('hidden') ? openSettings() : closeSettings();
+  });
 
   if (input.qa) (window as unknown as Record<string, unknown>).__qa = { g, player, mission, startGame, fx, THREE };
   const autopilot = dbg.has('autopilot') || dbg.has('record') ? new Autopilot(g, player, mission, () => hud.getWaypoint()) : null;
