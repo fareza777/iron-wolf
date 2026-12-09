@@ -53,17 +53,17 @@ export class Assets {
       'aerial_asphalt_01_diff', 'aerial_asphalt_01_nor', 'aerial_asphalt_01_arm',
     ];
     for (const t of texList) {
-      jobs.push(track(this.tex.loadAsync(`tex/${t}.jpg`).then((tx) => {
+      jobs.push(track(this.tex.loadAsync(`tex/${t}.webp`).then((tx) => {
         tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
         tx.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
         if (t.endsWith('_diff')) tx.colorSpace = THREE.SRGBColorSpace;
         this.textures.set(t, tx);
       })));
     }
-    jobs.push(track(this.tex.loadAsync('env/sky_4k.jpg').then((tx) => {
+    jobs.push(track(this.tex.loadAsync('env/sky_2k.webp').then((tx) => {
       tx.colorSpace = THREE.SRGBColorSpace; tx.mapping = THREE.EquirectangularReflectionMapping; this.textures.set('sky', tx);
     })));
-    jobs.push(track(new HDRLoader().loadAsync('env/sky_1k.hdr').then((tx) => {
+    jobs.push(track(new HDRLoader().loadAsync('env/sky_256.hdr').then((tx) => {
       tx.mapping = THREE.EquirectangularReflectionMapping; this.envHDR = tx;
     })));
     await Promise.all(jobs);

@@ -25,11 +25,11 @@ const ASSETS = {
   jersey_barrier: { src: 'jersey_barrier', tex: 512, ratio: 0.08, ao: 0.5 },
   sandbags: { src: 'sandbags', tex: 512, ratio: 0.10, ao: 0.5 },
   // Blender debris kit (tools/raw/props_work.blend): fractured concrete + rebar, decimated Poly Haven boulders
-  debris: { src: 'debris', tex: 1024, q: 86 },
-  // Blender city kit (tools/blender/gen_buildings.py): tiling Poly Haven PBR + 2048 baked grime/AO lightmaps (occlusion slot)
-  buildings: { src: 'buildings', tex: 1024, occ: 2048, q: 86, occSmall: /^(lm_tank|lm_piperack|lm_hall|lm_overpass|bld_shops|bld_block_b)/ },
+  debris: { src: 'debris', tex: 512, q: 80 },
+  // Blender city kit (tools/blender/gen_buildings.py): tiling Poly Haven PBR + baked grime/AO lightmaps (occlusion slot)
+  buildings: { src: 'buildings', tex: 512, occ: 1024, q: 78, occSmall: /^(lm_tank|lm_piperack|lm_hall|lm_overpass|bld_shops|bld_block_b)/ },
   // Blender cockpit (tools/blender/gen_cockpit.py): AO lightmap in the occlusion slot, live MFD screens swapped in at runtime
-  cockpit: { src: 'cockpit', tex: 1024, occ: 1024, q: 88, keepAttr: true },
+  cockpit: { src: 'cockpit', tex: 1024, occ: 512, q: 82, keepAttr: true },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],
@@ -118,8 +118,8 @@ for (const [key, cfg] of Object.entries(ASSETS)) {
     textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.tex, cfg.tex], quality: cfg.q ?? 86, slots: /^baseColorTexture$/ }),
     textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [cfg.occ ?? Math.min(cfg.tex, 1024), cfg.occ ?? Math.min(cfg.tex, 1024)], quality: cfg.occ ? 55 : cfg.q ?? 86, slots: /^occlusionTexture$/ }),
     textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [Math.min(cfg.tex, 1024), Math.min(cfg.tex, 1024)], quality: cfg.q ?? 86, slots: /^(?!baseColorTexture$|occlusionTexture$).*$/ }),
-    // simple shapes don't need 2k grime lightmaps
-    ...(cfg.occSmall ? [textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [1024, 1024], quality: 55, pattern: cfg.occSmall })] : []),
+    // simple shapes don't need 1k grime lightmaps
+    ...(cfg.occSmall ? [textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [512, 512], quality: 52, pattern: cfg.occSmall })] : []),
     // thin rebar never shows more than a few texels
     textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [256, 256], quality: 80, pattern: /^rust_coarse/ }),
     meshopt({ encoder: MeshoptEncoder, level: 'medium' }),

@@ -1,26 +1,30 @@
 import * as THREE from 'three';
-import type { Game } from './context';
+import type { Game, GameMode } from './context';
 import type { Player } from './player';
 import type { Projectiles } from './projectiles';
-import { Drone, Enemy, HoverTank, WalkerMech } from './enemies';
+import { Drone, Enemy, ExplosiveBarrel, HoverTank, LaserTurret, RelayBeacon, WalkerMech } from './enemies';
+import { pickUpgradeChoices, type FieldUpgrade } from './upgrades';
 import { heightAt } from '../world/terrain';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const ease = (t: number) => t * t * (3 - 2 * t);
+const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 interface Waiter { t: number; resolve: () => void }
-interface RepairDrop { mesh: THREE.Group; pos: THREE.Vector3; life: number }
+export interface PickupDrop { mesh: THREE.Group; pos: THREE.Vector3; life: number; kind: 'repair' | 'overdrive' }
 
 export class Mission {
   enemies: Enemy[] = [];
-  repairs: RepairDrop[] = [];
+  repairs: PickupDrop[] = [];
   boss: WalkerMech | null = null;
   stage = 0;
+  mode: GameMode = 'campaign';
   private waiters: Waiter[] = [];
   private conds: { fn: () => boolean; resolve: () => void }[] = [];
   private runId = 0;
   private skipRequested = false;
   onEnd?: (win: boolean) => void;
+  onUpgradePrompt?: (choices: FieldUpgrade[], title: string) => Promise<FieldUpgrade>;
 
   constructor(private g: Game, private player: Player, private proj: Projectiles) {
     player.onDeath = () => this.fail();
@@ -40,22 +44,23 @@ export class Mission {
   private until(fn: () => boolean) { return new Promise<void>((resolve) => this.conds.push({ fn, resolve })); }
   private guard(id: number) { if (id !== this.runId) throw new Error('aborted'); }
 
-  private spawnRepair(pos: THREE.Vector3) {
+  private spawnPickup(pos: THREE.Vector3, kind: 'repair' | 'overdrive' = 'repair') {
     const grp = new THREE.Group();
+    const col = kind === 'overdrive' ? 0x6ce8ff : 0x3aff96;
     const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.4, 0),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3aff96).multiplyScalar(2.4), toneMapped: false }),
+      new THREE.OctahedronGeometry(1.5, 0),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.6), toneMapped: false }),
     );
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(2.0, 2.5, 24).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0x3aff96).multiplyScalar(1.8), side: THREE.DoubleSide, transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false }),
+      new THREE.RingGeometry(2.1, 2.7, 24).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(1.9), side: THREE.DoubleSide, transparent: true, opacity: 0.78, depthWrite: false, toneMapped: false }),
     );
     ring.position.y = -1.2;
     grp.add(core, ring);
-    const p = pos.clone(); p.y = heightAt(p.x, p.z) + 1.8;
+    const p = pos.clone(); p.y = heightAt(p.x, p.z) + 1.9;
     grp.position.copy(p);
     this.g.scene.add(grp);
-    this.repairs.push({ mesh: grp, pos: p, life: 45 });
+    this.repairs.push({ mesh: grp, pos: p, life: 55, kind });
   }
 
   update(dt: number) {
@@ -63,18 +68,22 @@ export class Mission {
     for (let i = this.conds.length - 1; i >= 0; i--) { const c = this.conds[i]; if (c.fn()) { this.conds.splice(i, 1); c.resolve(); } }
     for (const e of this.enemies) e.update(dt);
 
-    // Update repair salvage drops
+    // Update battlefield pickups (Repair Cores & Overdrive Cells)
     const t = performance.now() * 0.003;
     for (let i = this.repairs.length - 1; i >= 0; i--) {
       const r = this.repairs[i];
       r.life -= dt;
-      r.mesh.rotation.y += dt * 1.8;
-      r.mesh.position.y = r.pos.y + Math.sin(t + i) * 0.4;
+      r.mesh.rotation.y += dt * (r.kind === 'overdrive' ? 2.6 : 1.8);
+      r.mesh.position.y = r.pos.y + Math.sin(t + i) * 0.45;
       const d = Math.hypot(this.player.pos.x - r.pos.x, this.player.pos.z - r.pos.z);
-      if (d < 13 && this.player.alive) {
-        this.player.heal(400);
-        this.g.audio.play('ui_beep', { volume: 0.7, rate: 1.4 });
-        this.g.hud.warn('ARMOR REPAIRED +400', 1.4);
+      if (d < 14 && this.player.alive) {
+        if (r.kind === 'overdrive') {
+          this.player.activateOverdrive(8);
+        } else {
+          this.player.heal(480);
+          this.g.audio.play('ui_beep', { volume: 0.7, rate: 1.4 });
+          this.g.hud.warn('ARMOR REPAIRED +480', 1.4);
+        }
         this.g.scene.remove(r.mesh);
         this.repairs.splice(i, 1);
       } else if (r.life <= 0) {
@@ -83,20 +92,25 @@ export class Mission {
       }
     }
 
-    if (this.boss) this.g.hud.boss(this.boss.alive, this.boss.hp / this.boss.maxHp);
-    const alive = this.enemies.filter((e) => e.alive).length;
-    this.g.audio.setIntensity(Math.min(1, alive / 4 + (this.boss?.alive ? 0.6 : 0)));
+    if (this.boss) this.g.hud.boss(this.boss.alive, this.boss.hp / this.boss.maxHp, this.boss.tier === 'boss' ? 'WARLORD-CLASS ASSAULT MECH' : 'IRONCLAD SIEGE MECH');
+    const alive = this.aliveCount();
+    this.g.audio.setIntensity(Math.min(1, alive / 5 + (this.boss?.alive ? 0.6 : 0)));
   }
 
-  private spawn<T extends Enemy>(e: T, dropsRepair = false) {
+  private spawn<T extends Enemy>(e: T, drop: 'none' | 'repair' | 'overdrive' = 'none') {
     this.enemies.push(e); this.g.targets.push(e);
-    if (dropsRepair) e.onDeath = () => this.spawnRepair(e.pos);
+    if (drop !== 'none') e.onDeath = () => this.spawnPickup(e.pos, drop);
     return e;
   }
   private drone(x: number, z: number) { return this.spawn(new Drone(this.g, this.proj, this.player, V(x, heightAt(x, z) + 36, z))); }
-  private tank(x: number, z: number) { return this.spawn(new HoverTank(this.g, this.proj, this.player, V(x, heightAt(x, z) + 2, z)), true); }
-  private scout(x: number, z: number) { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), false), true); }
-  private aliveCount() { return this.enemies.filter((e) => e.alive).length; }
+  private tank(x: number, z: number, drop: 'repair' | 'overdrive' = 'repair') { return this.spawn(new HoverTank(this.g, this.proj, this.player, V(x, heightAt(x, z) + 2, z)), drop); }
+  private scout(x: number, z: number, drop: 'repair' | 'overdrive' = 'repair') { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), 'scout'), drop); }
+  private ironclad(x: number, z: number) { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), 'ironclad'), 'overdrive'); }
+  private turret(x: number, z: number) { return this.spawn(new LaserTurret(this.g, this.proj, this.player, V(x, 0, z))); }
+  private relay(x: number, z: number) { return this.spawn(new RelayBeacon(this.g, this.proj, this.player, V(x, 0, z)), 'repair'); }
+  private barrel(x: number, z: number) { return this.spawn(new ExplosiveBarrel(this.g, this.proj, this.player, V(x, 0, z))); }
+
+  private aliveCount() { return this.enemies.filter((e) => e.alive && e.countsAsHostile).length; }
 
   private clearEnemies() {
     for (const e of this.enemies) e.dispose();
@@ -107,70 +121,281 @@ export class Mission {
     this.g.hud.boss(false);
   }
 
-  start(fromStage = 0) {
-    const id = ++this.runId;
-    this.waiters.length = 0; this.conds.length = 0; this.skipRequested = false;
-    this.clearEnemies();
-    this.run(id, fromStage).catch((e) => { if (e?.message !== 'aborted') console.error(e); });
+  private async offerUpgrade(id: number, title: string) {
+    if (!this.onUpgradePrompt) return;
+    const choices = pickUpgradeChoices(3);
+    if (this.g.input.qa) {
+      choices[0].apply(this.g, this.player);
+      return;
+    }
+    const picked = await this.onUpgradePrompt(choices, title);
+    this.guard(id);
+    picked.apply(this.g, this.player);
+    this.g.audio.play('ui_beep', { volume: 0.75, rate: 1.5 });
+    this.g.hud.warn(`INSTALLED: ${picked.name}`, 1.8);
   }
 
-  private async run(id: number, from: number) {
+  start(fromStage = 0, mode: GameMode = 'campaign') {
+    const id = ++this.runId;
+    this.mode = mode;
+    this.g.mode = mode;
+    this.waiters.length = 0; this.conds.length = 0; this.skipRequested = false;
+    this.clearEnemies();
+    const runner = mode === 'survival'
+      ? this.runSurvival(id)
+      : mode === 'bossrush'
+        ? this.runBossRush(id)
+        : this.runCampaign(id, fromStage);
+    runner.catch((e) => { if (e?.message !== 'aborted') console.error(e); });
+  }
+
+  // =========================================================================
+  // MODE 1: MASSIVE 5-SECTOR CAMPAIGN — KESSEL FRONT
+  // =========================================================================
+  private async runCampaign(id: number, from: number) {
     const g = this.g, p = this.player, hud = g.hud;
-    const spawns = [V(0, 0, 290), V(0, 0, 125), V(16, 0, -90)];
-    this.stage = from;
-    p.spawn(spawns[from].x, spawns[from].z, Math.PI);
-    if (from === 0) await this.intro(id);
+    const spawns = [V(0, 0, 290), V(12, 0, 118), V(8, 0, 42), V(12, 0, -70), V(18, 0, -135)];
+    this.stage = Math.min(from, spawns.length - 1);
+    p.spawn(spawns[this.stage].x, spawns[this.stage].z, Math.PI);
+    if (this.stage === 0) await this.intro(id);
     else { hud.fade(false); p.controllable = true; g.input.enabled = true; }
     this.guard(id);
 
-    // === ZONE 1: HIGHWAY CHECKPOINT (clean, tactical opening) ===
-    if (from <= 0) {
+    // === SECTOR 1: HIGHWAY 9 OVERPASS ===
+    if (this.stage <= 0) {
       this.stage = 0;
-      hud.objective('Clear the highway checkpoint');
+      hud.sector('SECTOR 1/5 · HIGHWAY 9');
+      hud.objective('Clear the Highway 9 checkpoint');
       hud.setWaypoint(V(0, 0, 145));
-      hud.radio('HASK', 'Dominion patrol on Highway 9. Lock missiles with RMB — and watch those railguns.', 4.5);
+      hud.radio('HASK', 'Dominion patrol ahead. Shoot red FUEL TANKS for chain blasts — press Q to Dash!', 4.5);
+      this.barrel(-8, 158); this.barrel(11, 140); this.barrel(-14, 118);
       this.drone(-20, 170); this.drone(22, 160);
+      this.turret(-16, 152);
       this.tank(0, 130);
       await this.until(() => this.aliveCount() <= 1); this.guard(id);
-      hud.radio('HASK', 'Second wave moving up from the outpost!', 3);
+      hud.radio('HASK', 'Reinforcements rolling up from the outpost!', 3.2);
       this.drone(-26, 115); this.drone(26, 110);
-      this.tank(-22, 105);
+      this.tank(-20, 108, 'overdrive');
+      this.turret(18, 128);
       await this.until(() => this.aliveCount() === 0); this.guard(id);
-      hud.radio('HASK', 'Checkpoint clear. Push north into the refinery.', 3.5);
-      await this.wait(2.0); this.guard(id);
+      hud.radio('HASK', 'Highway clear! Field mod pod inbound — choose an upgrade.', 3.2);
+      await this.wait(1.4); this.guard(id);
+      await this.offerUpgrade(id, 'SECTOR 1 CLEARED — SELECT FIELD MOD');
     }
 
-    // === ZONE 2: INDUSTRIAL REFINERY AMBUSH ===
-    if (from <= 1) {
+    // === SECTOR 2: EAST RAIL YARD — DESTROY 3 DOMINION RELAY BEACONS ===
+    if (this.stage <= 1) {
       this.stage = 1;
-      hud.objective('Breach the industrial refinery');
-      hud.setWaypoint(V(8, 0, 10));
-      await this.until(() => p.pos.distanceTo(V(8, p.pos.y, 10)) < 55); this.guard(id);
-      hud.radio('HASK', 'Ambush! Enemy Scout Mechs flanking from the refinery yard!', 4);
-      hud.warn('ENEMY MECHS DETECTED', 1.8);
-      g.audio.play('ui_beep', { volume: 0.6, rate: 0.7 });
-      this.scout(-30, -30); this.scout(38, -22);
-      this.drone(0, -45);
-      await this.until(() => this.aliveCount() <= 1); this.guard(id);
-      this.tank(16, -80); this.drone(-25, -70);
-      await this.until(() => this.aliveCount() === 0); this.guard(id);
-      hud.radio('HASK', 'Refinery clear. Massive reactor signature ahead at Kessel Comms Plaza…', 4);
-      await this.wait(2.2); this.guard(id);
+      hud.sector('SECTOR 2/5 · EAST RAIL YARD');
+      hud.objective('Sabotage 3 Dominion Relay Beacons');
+      hud.setWaypoint(V(105, 0, 68));
+      hud.radio('HASK', 'Dominion jammers are up in the East Rail Yard. Push east and wreck all 3 Relays!', 4.5);
+      await this.until(() => p.pos.distanceTo(V(105, p.pos.y, 68)) < 85); this.guard(id);
+      const r1 = this.relay(88, 92);
+      const r2 = this.relay(134, 70);
+      const r3 = this.relay(108, 32);
+      this.barrel(95, 86); this.barrel(126, 66); this.barrel(104, 42);
+      this.turret(82, 74); this.turret(128, 44);
+      this.drone(110, 82); this.drone(122, 48);
+      this.tank(106, 62);
+      hud.warn('DESTROY ALL 3 RELAY BEACONS', 2.2);
+      await this.until(() => !r1.alive && !r2.alive && !r3.alive); this.guard(id);
+      // Cleanup remaining rail yard defenders quickly or let player finish them
+      if (this.aliveCount() > 0) {
+        hud.objective('Eliminate remaining Rail Yard defenders');
+        await this.until(() => this.aliveCount() === 0); this.guard(id);
+      }
+      hud.radio('HASK', 'Comms jamming down! Orbital telemetry restored. Choose your next upgrade.', 3.5);
+      await this.wait(1.4); this.guard(id);
+      await this.offerUpgrade(id, 'SECTOR 2 CLEARED — SELECT FIELD MOD');
     }
 
-    // === ZONE 3: KESSEL COMMS PLAZA — WARLORD BOSS ===
-    this.stage = 2;
+    // === SECTOR 3: KESSEL REFINERY — JACKAL AMBUSH & IRONCLAD MINI-BOSS ===
+    if (this.stage <= 2) {
+      this.stage = 2;
+      hud.sector('SECTOR 3/5 · REFINERY CORE');
+      hud.objective('Breach Kessel Refinery');
+      hud.setWaypoint(V(10, 0, 5));
+      await this.until(() => p.pos.distanceTo(V(10, p.pos.y, 5)) < 68); this.guard(id);
+      hud.radio('HASK', 'Ambush! Jackal Scout Mechs flanking from the container stacks!', 4);
+      hud.warn('SCOUT MECH AMBUSH', 1.8);
+      g.audio.play('ui_beep', { volume: 0.6, rate: 0.7 });
+      this.barrel(-14, -18); this.barrel(22, -22); this.barrel(4, -52);
+      this.scout(-30, -28); this.scout(36, -20);
+      this.drone(0, -42); this.drone(28, -36);
+      await this.until(() => this.aliveCount() <= 1); this.guard(id);
+
+      // Mini-Boss: IRONCLAD SIEGE MECH
+      hud.radio('HASK', 'Heavy seismic contact! An IRONCLAD Siege Mech is guarding the north gate!', 4.2);
+      hud.warn('MINI-BOSS: IRONCLAD SIEGE MECH', 2.2);
+      const mini = this.ironclad(14, -78);
+      this.boss = mini;
+      this.turret(-16, -68); this.drone(34, -72);
+      mini.onPhase2 = () => {
+        hud.warn('IRONCLAD OVERCLOCKED', 1.8);
+        this.drone(-22, -75); this.drone(38, -68);
+      };
+      await this.until(() => !mini.alive && this.aliveCount() === 0); this.guard(id);
+      this.boss = null;
+      hud.boss(false);
+      hud.radio('HASK', 'Ironclad is scrap! One more sector before Kessel Comms Plaza.', 3.4);
+      await this.wait(1.4); this.guard(id);
+      await this.offerUpgrade(id, 'SECTOR 3 CLEARED — SELECT FIELD MOD');
+    }
+
+    // === SECTOR 4: SCORCHED APPROACH — COMBINED ARMS GAUNTLET ===
+    if (this.stage <= 3) {
+      this.stage = 3;
+      hud.sector('SECTOR 4/5 · SCORCHED APPROACH');
+      hud.objective('Break through the Dominion defense line');
+      hud.setWaypoint(V(18, 0, -135));
+      hud.radio('HASK', 'Varn threw his last armor line across the avenue. Smash through!', 4.0);
+      await this.until(() => p.pos.distanceTo(V(18, p.pos.y, -115)) < 75); this.guard(id);
+      this.barrel(4, -124); this.barrel(30, -134);
+      this.turret(-4, -132); this.turret(38, -130);
+      this.tank(16, -142, 'repair');
+      this.scout(-14, -148, 'overdrive');
+      this.drone(0, -128); this.drone(32, -138);
+      await this.until(() => this.aliveCount() === 0); this.guard(id);
+      hud.radio('HASK', 'Defense line shattered. Massive reactor signature ahead at Comms Plaza…', 3.8);
+      await this.wait(1.4); this.guard(id);
+      await this.offerUpgrade(id, 'FINAL PREP — SELECT FIELD MOD');
+    }
+
+    // === SECTOR 5: KESSEL COMMS PLAZA — OVERLORD VARN ("WARLORD") ===
+    this.stage = 4;
+    hud.sector('SECTOR 5/5 · COMMS PLAZA');
     hud.objective('Advance to Kessel Comms Plaza');
-    hud.setWaypoint(V(22, 0, -170));
+    hud.setWaypoint(V(22, 0, -180));
     await this.until(() => p.pos.distanceTo(V(22, p.pos.y, -185)) < 68); this.guard(id);
     await this.bossIntro(id);
-    hud.objective('Destroy the WARLORD');
+    hud.objective('Destroy OVERLORD VARN');
     hud.setWaypoint(null);
+    // Tactical explosive fuel tanks around the plaza rim!
+    this.barrel(-8, -212); this.barrel(52, -214); this.barrel(4, -186); this.barrel(24, -248);
     this.boss!.onPhase2 = () => {
-      hud.radio('VARN', 'Enough games. Burn him.', 3.8);
-      hud.warn('WARLORD ENRAGED', 1.8);
+      hud.radio('VARN', 'Enough games! Burn in the ash!', 3.8);
+      hud.warn('WARLORD ENRAGED — WATCH FOR SHOCKWAVE', 2.2);
       this.drone(this.boss!.pos.x - 40, this.boss!.pos.z + 25);
       this.drone(this.boss!.pos.x + 40, this.boss!.pos.z + 25);
+      this.spawnPickup(V(22, 0, -178), 'overdrive');
+    };
+    await this.until(() => !this.boss!.alive); this.guard(id);
+    await this.victory(id);
+  }
+
+  // =========================================================================
+  // MODE 2: ENDLESS SURVIVAL — IRON TIDE (Kessel Comms Plaza Infinite Waves)
+  // =========================================================================
+  private async runSurvival(id: number) {
+    const g = this.g, p = this.player, hud = g.hud;
+    p.spawn(22, -170, Math.PI);
+    hud.fade(false);
+    p.controllable = true; g.input.enabled = true; g.input.lock();
+    hud.setWaypoint(null);
+    hud.radio('HASK', 'IRON TIDE protocol active. Hold Kessel Plaza as long as you can, Wolf-1!', 4.0);
+
+    let wave = 1;
+    while (true) {
+      g.stats.wave = wave;
+      hud.sector(`SURVIVAL · WAVE ${wave}`);
+      hud.objective(`Eliminate Wave ${wave} hostiles`);
+      hud.titleCard('IRON TIDE · SURVIVAL', `WAVE ${wave}`);
+      g.audio.play('ui_beep', { volume: 0.7, rate: 0.9 });
+
+      // Refresh 4 explosive barrels around the arena each wave (keep spawn clear)
+      for (const [bx, bz] of [[-10, -210], [54, -210], [4, -190], [22, -248]]) {
+        this.barrel(bx + rnd(-4, 4), bz + rnd(-4, 4));
+      }
+
+      const ringSpawn = (rMin = 56, rMax = 88) => {
+        const a = Math.random() * Math.PI * 2;
+        const r = rnd(rMin, rMax);
+        return [22 + Math.cos(a) * r, -210 + Math.sin(a) * r] as const;
+      };
+
+      const nDrones = Math.min(7, 2 + Math.floor(wave * 0.8));
+      const nTanks = Math.min(4, Math.floor((wave + 1) / 2));
+      const nScouts = wave >= 2 ? Math.min(4, Math.floor(wave / 2)) : 0;
+      const nTurrets = wave >= 2 ? Math.min(3, Math.floor(wave / 2)) : 0;
+
+      for (let i = 0; i < nDrones; i++) { const [x, z] = ringSpawn(48, 84); this.drone(x, z); }
+      for (let i = 0; i < nTanks; i++) { const [x, z] = ringSpawn(58, 86); this.tank(x, z, i === 0 ? 'overdrive' : 'repair'); }
+      for (let i = 0; i < nScouts; i++) { const [x, z] = ringSpawn(62, 90); this.scout(x, z); }
+      for (let i = 0; i < nTurrets; i++) { const [x, z] = ringSpawn(42, 66); this.turret(x, z); }
+
+      if (wave % 5 === 0) {
+        const [bx, bz] = ringSpawn(64, 78);
+        const w = this.spawn(new WalkerMech(g, this.proj, p, V(bx, 0, bz), 'boss'), 'overdrive');
+        this.boss = w;
+        hud.warn(`WAVE ${wave} BOSS: WARLORD DEPLOYED!`, 2.4);
+      } else if (wave % 3 === 0) {
+        const [bx, bz] = ringSpawn(62, 76);
+        const m = this.ironclad(bx, bz);
+        this.boss = m;
+        hud.warn(`WAVE ${wave} ELITE: IRONCLAD SIEGE MECH!`, 2.2);
+      } else {
+        this.boss = null;
+        hud.boss(false);
+      }
+
+      await this.until(() => this.aliveCount() === 0); this.guard(id);
+      this.boss = null;
+      hud.boss(false);
+      g.stats.score += wave * 1000;
+      hud.warn(`WAVE ${wave} CLEARED! +${wave * 1000} PTS`, 1.8);
+      await this.wait(1.6); this.guard(id);
+      await this.offerUpgrade(id, `WAVE ${wave} CLEARED — SELECT FIELD MOD`);
+      wave++;
+    }
+  }
+
+  // =========================================================================
+  // MODE 3: BOSS RUSH — TITANS OF KESSEL
+  // =========================================================================
+  private async runBossRush(id: number) {
+    const g = this.g, p = this.player, hud = g.hud;
+    p.spawn(22, -168, Math.PI);
+    hud.fade(false);
+    p.controllable = true; g.input.enabled = true; g.input.lock();
+    hud.setWaypoint(null);
+    hud.radio('HASK', 'BOSS RUSH engaged. Three Dominion heavy titans back-to-back. Show them no mercy!', 4.0);
+
+    // ROUND 1: IRONCLAD SIEGE MECH
+    hud.sector('BOSS RUSH · 1/3');
+    hud.objective('Destroy IRONCLAD SIEGE MECH');
+    hud.titleCard('ROUND 1 / 3', 'IRONCLAD');
+    this.barrel(-8, -212); this.barrel(52, -212); this.barrel(22, -245);
+    const b1 = this.ironclad(22, -232);
+    this.boss = b1;
+    this.turret(-6, -230); this.turret(50, -230);
+    await this.until(() => !b1.alive && this.aliveCount() === 0); this.guard(id);
+    this.boss = null; hud.boss(false);
+    await this.wait(1.6); this.guard(id);
+    await this.offerUpgrade(id, 'ROUND 1 CLEARED — SELECT FIELD MOD');
+
+    // ROUND 2: TWIN JACKAL ACES + RAZORBACK ESCORT
+    hud.sector('BOSS RUSH · 2/3');
+    hud.objective('Destroy the Twin Jackal Aces');
+    hud.titleCard('ROUND 2 / 3', 'TWIN JACKALS');
+    this.barrel(-8, -206); this.barrel(52, -206);
+    this.scout(-12, -236, 'repair'); this.scout(56, -236, 'overdrive');
+    this.tank(22, -248, 'repair');
+    this.drone(0, -220); this.drone(44, -220);
+    await this.until(() => this.aliveCount() === 0); this.guard(id);
+    await this.wait(1.6); this.guard(id);
+    await this.offerUpgrade(id, 'ROUND 2 CLEARED — SELECT FIELD MOD');
+
+    // ROUND 3: OVERLORD WARLORD
+    hud.sector('BOSS RUSH · FINAL');
+    hud.objective('Destroy OVERLORD VARN');
+    this.barrel(-10, -212); this.barrel(54, -212); this.barrel(4, -188); this.barrel(22, -248);
+    await this.bossIntro(id);
+    this.boss!.onPhase2 = () => {
+      hud.radio('VARN', 'Impossible! Burn him down!', 3.6);
+      hud.warn('WARLORD ENRAGED — JUMP THE SHOCKWAVE!', 2.2);
+      this.drone(-16, -210); this.drone(60, -210);
+      this.spawnPickup(V(22, 0, -178), 'overdrive');
     };
     await this.until(() => !this.boss!.alive); this.guard(id);
     await this.victory(id);
@@ -178,33 +403,33 @@ export class Mission {
 
   private cine(fn: (cam: THREE.PerspectiveCamera, dt: number) => void) { this.player.rig.cinematic = fn; }
 
-  /** Punchy, dramatic 7-second hot-drop intro (skippable with SPACE). */
+  /** Snappy 3.4-second hot-drop intro (zero black-screen dead time, skippable with SPACE). */
   private async intro(id: number) {
     const g = this.g, p = this.player, hud = g.hud;
     p.controllable = false; g.input.enabled = false; this.skipRequested = false;
     hud.setCinematic(true, true);
     const land = p.pos.clone();
-    p.pos.y += 120; p.body.root.position.copy(p.pos);
+    p.pos.y += 110; p.body.root.position.copy(p.pos);
     p.invulnerable = true;
-    // Cold open: black screen + radio from the dropship
-    hud.radio('HASK', 'Seventh Lance is gone, Mara. Kessel falls tonight unless you hold it.', 3.0);
-    await this.wait(3.0, true); this.guard(id);
+
+    // Instant visual open straight into hot-drop (no 3s black screen!)
     hud.fade(false);
-    hud.titleCard('OPERATION', 'IRON WOLF');
+    hud.titleCard('KESSEL FRONT · 5 SECTORS', 'IRON WOLF');
+    hud.radio('HASK', 'Seventh Lance is gone, Mara. Hold Kessel Refinery — hot-drop live!', 3.6);
 
     let t = 0;
-    const dropT = 2.8;
+    const dropT = 2.3;
     p.body.setJetting(true);
     this.cine((cam, dt) => {
       t += dt;
       const k = Math.min(1, t / dropT);
-      p.pos.y = land.y + 120 * (1 - k * k);
+      p.pos.y = land.y + 110 * (1 - k * k);
       p.body.root.position.copy(p.pos);
       for (const s of ['L_Foot', 'R_Foot']) {
         const f = p.body.boneWorld(s, new THREE.Vector3());
         g.fx.fire.spawn({ pos: f, vel: V(0, -28, 0), life: 0.16, size: 2.2, sizeEnd: 0.8, color: 0x9fd8ff, colorEnd: 0xff6a20, alpha: 1.4, alphaEnd: 0 });
       }
-      cam.position.set(land.x + 18, land.y + 5, land.z - 28);
+      cam.position.set(land.x + 17, land.y + 5.5, land.z - 27);
       cam.lookAt(p.pos.clone().setY(p.pos.y + 6));
       cam.fov = 48; cam.updateProjectionMatrix();
     });
@@ -221,13 +446,12 @@ export class Mission {
       g.renderer.setCinematic(true, land.clone().setY(land.y + 7));
       this.cine((cam, dt) => {
         t += dt;
-        const a = 2.4 + t * 0.22;
-        cam.position.set(land.x + Math.sin(a) * 23, land.y + 4 + t * 0.7, land.z + Math.cos(a) * 23);
+        const a = 2.7 + t * 0.32;
+        cam.position.set(land.x + Math.sin(a) * 22, land.y + 4.5 + t * 1.1, land.z + Math.cos(a) * 22);
         cam.lookAt(land.clone().setY(land.y + 7));
-        cam.fov = 40; cam.updateProjectionMatrix();
+        cam.fov = 42; cam.updateProjectionMatrix();
       });
-      hud.radio('MARA', 'Wolf-1 on the ground. Reactor online. Weapons hot.', 3.0);
-      await this.wait(3.2, true); this.guard(id);
+      await this.wait(1.1, true); this.guard(id);
     }
 
     g.renderer.setCinematic(false);
@@ -243,13 +467,13 @@ export class Mission {
     const g = this.g, p = this.player, hud = g.hud;
     p.controllable = false; p.vel.set(0, 0, 0); p.laserT = 0; this.skipRequested = false;
     hud.setCinematic(true, true);
-    for (const e of this.enemies) if (e.alive && !(e instanceof WalkerMech)) e.damage(9999, e.pos);
+    for (const e of this.enemies) if (e.alive && !(e instanceof WalkerMech) && e.countsAsHostile) e.damage(9999, e.pos);
     const bp = V(22, 0, -230);
-    const boss = this.spawn(new WalkerMech(g, this.proj, p, bp, true));
+    const boss = this.spawn(new WalkerMech(g, this.proj, p, bp, 'boss'));
     this.boss = boss;
     boss.intro = true;
     const bpos = boss.pos.clone();
-    const dur = Math.min(4.2, boss.body.playOnce('intro', 0.2) || 4.0);
+    const dur = Math.min(3.5, boss.body.playOnce('intro', 0.2) || 3.4);
     let t = 0;
     g.renderer.setCinematic(true, bpos.clone().setY(bpos.y + 11));
     this.cine((cam, dt) => {
@@ -277,7 +501,7 @@ export class Mission {
   private async victory(id: number) {
     const g = this.g, p = this.player, hud = g.hud, boss = this.boss!;
     p.controllable = false; p.invulnerable = true;
-    for (const e of this.enemies) if (e.alive) e.damage(9999, e.pos);
+    for (const e of this.enemies) if (e.alive && e.countsAsHostile) e.damage(9999, e.pos);
     hud.setCinematic(true);
     g.timeScale = 0.28;
     const c = boss.pos.clone();
@@ -292,8 +516,8 @@ export class Mission {
     });
     await this.wait(0.8); this.guard(id);
     g.timeScale = 1;
-    await this.wait(3.8); this.guard(id);
-    hud.radio('HASK', 'Kessel is ours. Mara — the Dominion has a hundred more of those.', 4.5);
+    await this.wait(3.2); this.guard(id);
+    hud.radio('HASK', 'Kessel is ours! Try SURVIVAL mode — the Dominion has a hundred more.', 4.0);
     t = 0;
     const pp = p.pos.clone();
     this.cine((cam, dt) => {
@@ -303,10 +527,10 @@ export class Mission {
       cam.fov = 44; cam.updateProjectionMatrix();
     });
     g.renderer.setCinematic(true, pp.clone().setY(pp.y + 8));
-    hud.radio('MARA', 'Then send me a hundred more targets.', 3.5);
-    await this.wait(4.5); this.guard(id);
+    hud.radio('MARA', 'Then send me a hundred more targets.', 3.0);
+    await this.wait(3.6); this.guard(id);
     hud.fade(true);
-    await this.wait(1.2); this.guard(id);
+    await this.wait(1.0); this.guard(id);
     g.renderer.setCinematic(false);
     this.onEnd?.(true);
   }
@@ -315,11 +539,11 @@ export class Mission {
     const id = this.runId, g = this.g;
     g.hud.radio('HASK', 'Wolf-1 is down! Wolf-1, respond!', 3);
     g.timeScale = 0.4;
-    await this.wait(1.2);
+    await this.wait(1.1);
     if (id !== this.runId) return;
     g.timeScale = 1;
     g.hud.fade(true);
-    await this.wait(1.4);
+    await this.wait(1.2);
     if (id !== this.runId) return;
     this.onEnd?.(false);
   }

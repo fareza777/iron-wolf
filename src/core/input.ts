@@ -8,13 +8,14 @@ export class Input {
   rmbPressed = false;
   locked = false;
   enabled = false;
+  onUnlock?: () => void;
   readonly qa = new URLSearchParams(location.search).has('qa');
 
   constructor(private canvas: HTMLCanvasElement) {
     addEventListener('keydown', (e) => {
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
       this.keys.add(e.code);
-      if (['Space', 'Tab'].includes(e.code)) e.preventDefault();
+      if (['Space', 'Tab', 'KeyQ', 'KeyR'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.lmb = this.rmb = false; });
@@ -33,7 +34,11 @@ export class Input {
       if (e.button === 2) this.rmb = false;
     });
     addEventListener('contextmenu', (e) => e.preventDefault());
-    document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === this.canvas; });
+    document.addEventListener('pointerlockchange', () => {
+      const wasLocked = this.locked;
+      this.locked = document.pointerLockElement === this.canvas;
+      if (wasLocked && !this.locked && this.enabled && !this.qa) this.onUnlock?.();
+    });
   }
 
   lock() { if (this.qa) return; this.canvas.requestPointerLock?.()?.catch?.(() => {}); }

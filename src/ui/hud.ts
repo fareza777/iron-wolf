@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 const $ = (id: string) => document.getElementById(id)!;
 
-export interface RadarBlip { x: number; z: number; kind: 'drone' | 'tank' | 'scout' | 'boss' | 'repair' }
+export interface RadarBlip { x: number; z: number; kind: 'drone' | 'tank' | 'scout' | 'boss' | 'repair' | 'overdrive' | 'relay' | 'turret' }
 export interface LockInfo { pos: THREE.Vector3; done: boolean; name: string; hpFrac: number; dist: number; progress: number }
 
 export class Hud {
@@ -12,6 +12,7 @@ export class Hud {
   private radioQueue: { name: string; text: string; dur: number }[] = [];
   private warnTimer = 0;
   private hitTimer = 0;
+  private critTimer = 0;
   private dmgTimer = 0;
   private dmgDirTimer = 0;
   private dmgDirAngle = 0;
@@ -26,6 +27,8 @@ export class Hud {
   fade(toBlack: boolean) { $('fade').style.opacity = toBlack ? '1' : '0'; }
   setCockpit(on: boolean) { $('cockpit').classList.toggle('hidden', !on); this.root.classList.toggle('in-cockpit', on); }
 
+  sector(label: string) { $('sector-label').textContent = label; }
+
   objective(text: string) {
     const el = $('obj-text');
     el.textContent = text;
@@ -33,6 +36,7 @@ export class Hud {
   }
 
   radio(name: string, text: string, dur = 4) { this.radioQueue.push({ name, text, dur }); }
+  clearRadio() { this.radioQueue.length = 0; this.radioTimer = 0; $('radio').classList.add('hidden'); }
 
   warn(text: string, dur: number) { $('warning').textContent = text; $('warning').classList.remove('hidden'); this.warnTimer = dur; }
 
@@ -42,15 +46,22 @@ export class Hud {
     tc.classList.remove('hidden', 'show'); void tc.offsetWidth; tc.classList.add('show');
   }
 
-  killFeed(name: string) {
-    const d = document.createElement('div'); d.className = 'kf'; d.innerHTML = `${name}<b>DESTROYED</b>`;
-    $('killfeed').appendChild(d); setTimeout(() => d.remove(), 2700);
+  killFeed(name: string, pts = 0) {
+    const d = document.createElement('div'); d.className = 'kf';
+    d.innerHTML = `${name}<b>DESTROYED</b>${pts > 0 ? `<em>+${pts}</em>` : ''}`;
+    $('killfeed').appendChild(d); setTimeout(() => d.remove(), 2500);
   }
 
-  hitmarker(kill: boolean) {
+  hitmarker(kill: boolean, crit = false) {
     const h = $('hitmarker');
-    h.classList.add('on'); h.classList.toggle('kill', kill);
-    this.hitTimer = kill ? 0.28 : 0.1;
+    h.classList.add('on');
+    h.classList.toggle('kill', kill);
+    h.classList.toggle('crit', crit && !kill);
+    this.hitTimer = kill ? 0.28 : crit ? 0.16 : 0.1;
+    if (crit) {
+      $('crit-pop').classList.add('show');
+      this.critTimer = 0.32;
+    }
   }
 
   damage(amount: number, relAngle?: number) {
@@ -58,15 +69,15 @@ export class Hud {
     if (relAngle !== undefined) { this.dmgDirAngle = relAngle; this.dmgDirTimer = 0.75; }
   }
 
-  boss(show: boolean, frac = 1) {
+  boss(show: boolean, frac = 1, name?: string) {
     $('boss').classList.toggle('hidden', !show);
-    ($('boss-fill') as HTMLElement).style.width = `${frac * 100}%`;
+    if (name) $('boss-name').textContent = name;
+    ($('boss-fill') as HTMLElement).style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
   }
 
   setWaypoint(p: THREE.Vector3 | null) { this.waypoint = p; }
 
-  /** Diamond marker over the objective with distance; pinned to the screen edge (with a pointer) when off-screen. */
-  private updateObjective(cam: THREE.PerspectiveCamera, pos: THREE.Vector3) {
+  private updateObjective(cam: THREE.PerspectiveCamera, pos: THREE.Vector3, hasLock: boolean) {
     const el = $('obj-marker');
     if (!this.waypoint) { el.classList.add('hidden'); return; }
     el.classList.remove('hidden');
@@ -79,27 +90,44 @@ export class Hud {
     const m = 0.9;
     const off = behind || Math.abs(x) > m || Math.abs(y) > m;
     if (off) { const k = m / Math.max(Math.abs(x), Math.abs(y), 1e-3); x *= k; y *= k; }
+    const sx = (x * 0.5 + 0.5) * innerWidth;
+    const sy = (-y * 0.5 + 0.5) * innerHeight;
+    // Dim smoothly near center crosshair or during active lock so it never overlaps the lock-on reticle!
+    const nearCenter = Math.hypot(sx - innerWidth * 0.5, sy - innerHeight * 0.5) < 150;
+    el.classList.toggle('dim', !off && (nearCenter || hasLock));
     el.classList.toggle('edge', off);
-    el.style.left = `${(x * 0.5 + 0.5) * innerWidth}px`;
-    el.style.top = `${(-y * 0.5 + 0.5) * innerHeight}px`;
+    el.style.left = `${sx}px`;
+    el.style.top = `${sy}px`;
     if (off) (el.querySelector('.om-arrow') as HTMLElement).style.transform = `rotate(${Math.atan2(x, y)}rad) translateY(-26px)`;
     $('obj-dist').textContent = `${Math.round(Math.hypot(this.waypoint.x - pos.x, this.waypoint.z - pos.z))} M`;
   }
   getWaypoint() { return this.waypoint; }
 
   update(dt: number, s: {
-    armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; shutdown: boolean;
+    armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd: number; ventCd: number;
+    shutdown: boolean; overcharged: boolean; score: number; combo: number;
     yaw: number; legYaw: number; camera: THREE.Camera; lock: LockInfo | null; playerPos: THREE.Vector3; blips: RadarBlip[]; onTarget?: boolean;
   }) {
     $('crosshair').classList.toggle('on-target', !!s.onTarget);
-    ($('armor-fill') as HTMLElement).style.width = `${s.armor * 100}%`;
+    ($('armor-fill') as HTMLElement).style.width = `${Math.max(0, Math.min(1, s.armor)) * 100}%`;
     ($('heat-fill') as HTMLElement).style.width = `${Math.min(1, s.heat / 100) * 100}%`;
-    ($('jet-fill') as HTMLElement).style.width = `${s.fuel * 100}%`;
+    ($('jet-fill') as HTMLElement).style.width = `${Math.max(0, Math.min(1, s.fuel)) * 100}%`;
+    $('overcharge-tag').classList.toggle('hidden', !s.overcharged);
+
     $('w-missile').classList.toggle('cooldown', s.missileCd > 0);
     $('missile-cd').textContent = s.missileCd > 0 ? s.missileCd.toFixed(1) : 'READY';
     $('w-laser').classList.toggle('cooldown', s.laserCd > 0);
     $('laser-cd').textContent = s.laserCd > 0 ? s.laserCd.toFixed(1) : 'READY';
+    $('w-dash').classList.toggle('cooldown', s.dashCd > 0);
+    $('dash-cd').textContent = s.dashCd > 0 ? s.dashCd.toFixed(1) : 'READY';
+    $('w-vent').classList.toggle('cooldown', s.ventCd > 0);
+    $('vent-cd').textContent = s.ventCd > 0 ? s.ventCd.toFixed(1) : 'READY';
     $('w-cannon').classList.toggle('cooldown', s.shutdown);
+
+    $('score-val').textContent = s.score.toLocaleString();
+    const comboEl = $('combo-val');
+    comboEl.classList.toggle('hidden', s.combo < 2);
+    if (s.combo >= 2) comboEl.textContent = `x${s.combo} COMBO`;
 
     if (this.radioTimer > 0) { this.radioTimer -= dt; if (this.radioTimer <= 0) $('radio').classList.add('hidden'); }
     if (this.radioTimer <= 0 && this.radioQueue.length) {
@@ -108,7 +136,8 @@ export class Hud {
       $('radio').classList.remove('hidden'); this.radioTimer = r.dur;
     }
     if (this.warnTimer > 0) { this.warnTimer -= dt; if (this.warnTimer <= 0) $('warning').classList.add('hidden'); }
-    if (this.hitTimer > 0) { this.hitTimer -= dt; if (this.hitTimer <= 0) $('hitmarker').classList.remove('on'); }
+    if (this.hitTimer > 0) { this.hitTimer -= dt; if (this.hitTimer <= 0) $('hitmarker').classList.remove('on', 'crit'); }
+    if (this.critTimer > 0) { this.critTimer -= dt; if (this.critTimer <= 0) $('crit-pop').classList.remove('show'); }
     this.dmgTimer = Math.max(0, this.dmgTimer - dt * 1.1);
     ($('damage-vignette') as HTMLElement).style.opacity = `${Math.max(this.dmgTimer, s.armor < 0.2 ? 0.16 + Math.sin(performance.now() * 0.008) * 0.07 : 0)}`;
 
@@ -119,7 +148,7 @@ export class Hud {
       dirEl.style.transform = `rotate(${THREE.MathUtils.radToDeg(this.dmgDirAngle)}deg)`;
     } else dirEl.style.opacity = '0';
 
-    this.updateObjective(s.camera as THREE.PerspectiveCamera, s.playerPos);
+    this.updateObjective(s.camera as THREE.PerspectiveCamera, s.playerPos, !!s.lock);
     const lock = $('lock');
     if (s.lock) {
       const p = s.lock.pos.clone().project(s.camera);
@@ -142,33 +171,27 @@ export class Hud {
   }
 
   private drawRadar(pos: THREE.Vector3, torsoYaw: number, legYaw: number, blips: RadarBlip[]) {
-    const ctx = this.radarCtx, R = 80, range = 220;
+    const ctx = this.radarCtx, R = 80, range = 240;
     ctx.clearRect(0, 0, 160, 160);
-    // Range rings & crosshairs
     ctx.strokeStyle = 'rgba(255,181,71,0.18)'; ctx.lineWidth = 1;
     for (const r of [26, 52, 76]) { ctx.beginPath(); ctx.arc(R, R, r, 0, Math.PI * 2); ctx.stroke(); }
     ctx.beginPath(); ctx.moveTo(R, 4); ctx.lineTo(R, 156); ctx.moveTo(4, R); ctx.lineTo(156, R); ctx.stroke();
 
-    // Rotating scan sweep
     const sweep = (performance.now() * 0.002) % (Math.PI * 2);
     ctx.beginPath(); ctx.moveTo(R, R); ctx.arc(R, R, 76, sweep - 0.35, sweep); ctx.closePath();
     ctx.fillStyle = 'rgba(255,181,71,0.08)'; ctx.fill();
 
-    // Torso FOV cone (always points straight UP on radar!)
     ctx.beginPath(); ctx.moveTo(R, R); ctx.arc(R, R, 74, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); ctx.closePath();
     ctx.fillStyle = 'rgba(127,227,255,0.14)'; ctx.fill();
 
-    // Leg heading tick relative to torso (classic MechWarrior leg/torso alignment indicator!)
     const legRel = torsoYaw - legYaw;
     const lx = R + Math.sin(legRel) * 20, ly = R - Math.cos(legRel) * 20;
     ctx.strokeStyle = '#7fe3ff'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(R, R); ctx.lineTo(lx, ly); ctx.stroke();
 
-    // Helper: world (x,z) -> radar coords (torso forward = UP)
     const sin = Math.sin(torsoYaw), cos = Math.cos(torsoYaw);
     const toRadar = (wx: number, wz: number) => {
       const dx = wx - pos.x, dz = wz - pos.z;
-      // forward = (sin, cos), right = (-cos, sin)
       const fwd = dx * sin + dz * cos;
       const right = -dx * cos + dz * sin;
       const scale = 72 / range;
@@ -178,28 +201,30 @@ export class Hud {
       return [R + rx, R + ry] as const;
     };
 
-    // Waypoint diamond
     if (this.waypoint) {
       const [wx, wy] = toRadar(this.waypoint.x, this.waypoint.z);
       ctx.fillStyle = '#ffb547';
       ctx.beginPath(); ctx.moveTo(wx, wy - 5); ctx.lineTo(wx + 5, wy); ctx.lineTo(wx, wy + 5); ctx.lineTo(wx - 5, wy); ctx.closePath(); ctx.fill();
     }
 
-    // Blips
     for (const b of blips) {
       const [bx, by] = toRadar(b.x, b.z);
       if (b.kind === 'repair') {
         ctx.fillStyle = '#4bff9e'; ctx.fillRect(bx - 3, by - 3, 6, 6);
+      } else if (b.kind === 'overdrive') {
+        ctx.fillStyle = '#7fe3ff'; ctx.fillRect(bx - 3.5, by - 3.5, 7, 7);
       } else if (b.kind === 'boss') {
         ctx.fillStyle = '#ff2818';
         ctx.beginPath(); ctx.moveTo(bx, by - 7); ctx.lineTo(bx + 7, by); ctx.lineTo(bx, by + 7); ctx.lineTo(bx - 7, by); ctx.closePath(); ctx.fill();
+      } else if (b.kind === 'relay') {
+        ctx.fillStyle = '#ff6a30';
+        ctx.fillRect(bx - 4, by - 4, 8, 8);
       } else {
-        ctx.fillStyle = b.kind === 'drone' ? '#ffda55' : b.kind === 'tank' ? '#ff7d30' : '#ff3a28';
+        ctx.fillStyle = b.kind === 'drone' ? '#ffda55' : b.kind === 'tank' ? '#ff7d30' : b.kind === 'turret' ? '#ff9944' : '#ff3a28';
         ctx.beginPath(); ctx.arc(bx, by, b.kind === 'drone' ? 3 : 4.2, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // Center player chevron
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.moveTo(R, R - 5); ctx.lineTo(R + 4, R + 4); ctx.lineTo(R - 4, R + 4); ctx.closePath(); ctx.fill();
   }

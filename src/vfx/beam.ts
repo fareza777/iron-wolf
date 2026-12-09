@@ -7,7 +7,11 @@ void main() {
   vUv = uv;
   vec3 axis = uB - uA; float L = max(length(axis), 0.001); vec3 ax = axis / L;
   vec3 mid = uA + axis * uv.y;
-  vec3 side = normalize(cross(ax, normalize(cameraPosition - mid)));
+  vec3 toCam = cameraPosition - mid;
+  float tcL = max(length(toCam), 1e-4);
+  vec3 cr = cross(ax, toCam / tcL);
+  float crL = length(cr);
+  vec3 side = crL > 1e-4 ? cr / crL : vec3(1.0, 0.0, 0.0);
   // widen near the muzzle flare and the impact bloom
   float w = uW * (1.0 + 0.6 * exp(-uv.y * L * 0.35) + 0.8 * exp(-(1.0 - uv.y) * L * 0.6));
   vLen = L;

@@ -15,12 +15,12 @@ export class Projectiles {
   private beams: BeamFx;
   private missileMesh: THREE.InstancedMesh;
   private dummy = new THREE.Object3D();
-  onPlayerHit?: (kill: boolean) => void;
+  onPlayerHit?: (kill: boolean, crit: boolean) => void;
 
   constructor(private g: Game) {
     this.beams = new BeamFx(g.scene);
     const geo = new THREE.CylinderGeometry(0.18, 0.22, 1.6, 6).rotateX(Math.PI / 2);
-    this.missileMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x4a4a46, metalness: 0.6, roughness: 0.5 }), 128);
+    this.missileMesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x4a4a46, metalness: 0.6, roughness: 0.5 }), 160);
     this.missileMesh.count = 0; this.missileMesh.frustumCulled = false;
     g.scene.add(this.missileMesh);
   }
@@ -36,24 +36,34 @@ export class Projectiles {
   }
 
   /** Instant hit-scan beam with visual. Returns hit point. */
-  beam(from: THREE.Vector3, dir: THREE.Vector3, range: number, dmg: number, team: Team, color: number, width: number, dur = 0.12, key?: string) {
+  beam(from: THREE.Vector3, dir: THREE.Vector3, range: number, dmg: number, team: Team, color: number, width: number, dur = 0.12, key?: string, countAccuracy = false) {
+    if (team === 'player' && countAccuracy) this.g.stats.shots++;
     const hit = this.raycast(from, dir, range, team);
     const end = hit ? hit.point : from.clone().addScaledVector(dir, range);
     const len = from.distanceTo(end);
     if (len > 0.1) this.beams.add(from, end, color, width, dur, key);
     if (hit) {
-      if (hit.target && dmg > 0) { hit.target.damage(dmg, hit.point); if (team === 'player') this.registerPlayerHit(hit.target); }
+      if (hit.target && dmg > 0) {
+        const crit = team === 'player' && !!hit.target.critY && hit.point.y >= hit.target.critY();
+        const finalDmg = crit ? dmg * this.g.mods.critMul : dmg;
+        hit.target.damage(finalDmg, hit.point);
+        if (team === 'player') this.registerPlayerHit(hit.target, crit, countAccuracy, hit.point, finalDmg);
+      }
       this.g.fx.impact(hit.point, hit.normal, !!hit.target?.metal, 1.4);
     }
     return { end, hit };
   }
 
-  private registerPlayerHit(t: Damageable) {
-    this.g.stats.hits++;
-    this.onPlayerHit?.(!t.alive);
+  private registerPlayerHit(t: Damageable, crit: boolean, countHit = true, at?: THREE.Vector3, dmg = 0) {
+    if (countHit) this.g.stats.hits++;
+    if (crit) {
+      this.g.stats.crits++;
+      if (at && dmg >= 15) this.g.onCrit?.(at, dmg);
+    }
+    this.onPlayerHit?.(!t.alive, crit);
   }
 
-  /** Ray vs. terrain (marched), colliders, and damageable spheres of the opposing team. */
+  /** Ray vs. terrain (marched with fast heightmap), spatial colliders, and damageable spheres of opposing team. */
   raycast(from: THREE.Vector3, dir: THREE.Vector3, range: number, team: Team) {
     let best = range, bestT: Damageable | undefined;
     for (const t of this.g.targets) {
@@ -67,13 +77,17 @@ export class Projectiles {
       const hitD = proj - Math.sqrt(t.radius * t.radius - d2);
       if (hitD < best) { best = Math.max(0, hitD); bestT = t; }
     }
-    const step = 2;
+    const step = 2.5;
     for (let d = 0; d < best; d += step) {
       tmp.copy(from).addScaledVector(dir, d);
       if (tmp.y < heightAt(tmp.x, tmp.z) || this.g.level.inside(tmp)) {
-        // refine
         let lo = Math.max(0, d - step), hi = d;
-        for (let i = 0; i < 6; i++) { const m = (lo + hi) / 2; tmp2.copy(from).addScaledVector(dir, m); if (tmp2.y < heightAt(tmp2.x, tmp2.z) || this.g.level.inside(tmp2)) hi = m; else lo = m; }
+        for (let i = 0; i < 5; i++) {
+          const m = (lo + hi) * 0.5;
+          tmp2.copy(from).addScaledVector(dir, m);
+          if (tmp2.y < heightAt(tmp2.x, tmp2.z) || this.g.level.inside(tmp2)) hi = m;
+          else lo = m;
+        }
         const p = from.clone().addScaledVector(dir, hi);
         const onGround = p.y - heightAt(p.x, p.z) < 0.6;
         return { point: p, normal: onGround ? normalAt(p.x, p.z) : dir.clone().negate(), target: undefined as Damageable | undefined };
@@ -83,16 +97,25 @@ export class Projectiles {
     return null;
   }
 
-  private explode(pos: THREE.Vector3, dmg: number, radius: number, team: Team, scale: number) {
+  /** Radial AoE explosion usable by missiles, explosive barrels, and boss shockwaves. */
+  explode(pos: THREE.Vector3, dmg: number, radius: number, team: Team | 'all', scale: number) {
     this.g.fx.explosion(pos, scale);
-    this.g.audio.play('explosion', { pos, volume: 0.9 * scale + 0.3, range: 220 });
+    this.g.audio.play('explosion', { pos, volume: Math.min(1.5, 0.9 * scale + 0.3), range: 260 });
     let hitAny = false;
     for (const t of this.g.targets) {
-      if (!t.alive || t.team === team) continue;
+      if (!t.alive) continue;
+      if (team !== 'all' && t.team === team) continue;
       const d = t.center(tmpC).distanceTo(pos) - t.radius;
-      if (d < radius) { t.damage(dmg * (1 - Math.max(0, d) / radius * 0.6), pos); if (team === 'player') { hitAny = true; if (!t.alive) this.onPlayerHit?.(true); } }
+      if (d < radius) {
+        const mult = 1 - Math.max(0, d) / radius * 0.6;
+        t.damage(dmg * mult, pos);
+        if (team === 'player' || (team === 'all' && t.team === 'enemy')) {
+          hitAny = true;
+          if (!t.alive) this.onPlayerHit?.(true, false);
+        }
+      }
     }
-    if (hitAny && team === 'player') { this.g.stats.hits++; this.onPlayerHit?.(false); }
+    if (hitAny && team === 'player') { this.g.stats.hits++; this.onPlayerHit?.(false, false); }
   }
 
   update(dt: number) {
@@ -105,7 +128,13 @@ export class Projectiles {
       const hit = this.raycast(b.pos, dir, stepLen, b.team);
       if (hit || b.life <= 0) {
         if (hit) {
-          if (hit.target) { hit.target.damage(b.dmg, hit.point); if (b.team === 'player') this.registerPlayerHit(hit.target); }
+          if (hit.target) {
+            const crit = b.team === 'player' && !!hit.target.critY && hit.point.y >= hit.target.critY();
+            const dmg = crit ? b.dmg * this.g.mods.critMul : b.dmg;
+            hit.target.damage(dmg, hit.point);
+            if (b.team === 'player') this.registerPlayerHit(hit.target, crit, true, hit.point, dmg);
+            if (crit) fx.critBurst(hit.point);
+          }
           if (b.kind === 'shell') {
             fx.impact(hit.point, hit.normal, !!hit.target?.metal, b.team === 'player' ? 1.3 : 0.9);
             if (b.team === 'player' && Math.random() < (hit.target ? 0.55 : 0.2)) fx.explosion(hit.point, hit.target ? 0.28 : 0.16, { debris: hit.target ? 2 : 0, ground: !hit.target });
@@ -133,7 +162,7 @@ export class Projectiles {
       if (m.target?.alive) m.target.center(m.aim);
       const want = tmp.subVectors(m.aim, m.pos);
       const dist = want.length();
-      want.normalize();
+      if (dist > 1e-4) want.divideScalar(dist);
       m.wobble += dt * 9;
       want.x += Math.sin(m.wobble) * 0.08; want.y += Math.cos(m.wobble * 1.3) * 0.06;
       const speed = Math.min(m.speed, m.vel.length() + m.speed * 1.6 * dt);
@@ -144,13 +173,15 @@ export class Projectiles {
       const dir = tmp2.copy(m.vel).normalize();
       const hit = this.raycast(m.pos, dir, step + 0.5, m.team);
       if (hit || m.life <= 0 || (m.arm < 0 && dist < 2.5)) {
-        this.explode(hit ? hit.point : m.pos, m.dmg, 9, m.team, m.team === 'player' ? 0.55 : 0.7);
+        this.explode(hit ? hit.point : m.pos, m.dmg, 10, m.team, m.team === 'player' ? 0.58 : 0.72);
         this.missiles.splice(i, 1); continue;
       }
       m.pos.addScaledVector(m.vel, dt);
       fx.missileTrail(m.pos, m.vel);
-      this.dummy.position.copy(m.pos); this.dummy.lookAt(tmp.copy(m.pos).add(m.vel)); this.dummy.updateMatrix();
-      this.missileMesh.setMatrixAt(n++, this.dummy.matrix);
+      if (n < 160) {
+        this.dummy.position.copy(m.pos); this.dummy.lookAt(tmp.copy(m.pos).add(m.vel)); this.dummy.updateMatrix();
+        this.missileMesh.setMatrixAt(n++, this.dummy.matrix);
+      }
     }
     this.missileMesh.count = n; this.missileMesh.instanceMatrix.needsUpdate = true;
 

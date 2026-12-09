@@ -88,10 +88,10 @@ export class ParticleSystem {
           float fog = 1.0 - exp(-fogDensity * vDist * 0.9);
           #if ADDITIVE
             vec3 c = t.rgb * vCol.rgb * t.a * vCol.a * near * (1.0 - fog);
-            gl_FragColor = vec4(c, 1.0);
+            gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(16.0)), 1.0);
           #else
             vec3 c = mix(t.rgb * vCol.rgb, fogColor, fog * 0.85);
-            gl_FragColor = vec4(c, t.a * vCol.a * near);
+            gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(4.0)), clamp(t.a * vCol.a * near, 0.0, 1.0));
           #endif
           #include <colorspace_fragment>
         }`,
@@ -139,7 +139,9 @@ export class ParticleSystem {
       M[k * 3] = this.s0[k] + (this.s1[k] - this.s0[k]) * (1 - (1 - t) * (1 - t));
       M[k * 3 + 1] = this.rot[k]; M[k * 3 + 2] = this.frm[k];
     }
-    for (const a of [this.iPos, this.iVel, this.iCol, this.iMisc]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    if (this.n > 0) {
+      for (const a of [this.iPos, this.iVel, this.iCol, this.iMisc]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    }
     this.geo.instanceCount = this.n;
   }
 
@@ -152,4 +154,5 @@ export class ParticleSystem {
   }
 
   get count() { return this.n; }
+  get utilization() { return this.n / this.max; }
 }

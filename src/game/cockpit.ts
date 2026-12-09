@@ -154,7 +154,7 @@ export class Cockpit3D {
         const dx = b.x - s.playerPos.x, dz = b.z - s.playerPos.z;
         const rx = (dx * cs - dz * sn) / 300 * R, rz = (dx * sn + dz * cs) / 300 * R;
         if (Math.hypot(rx, rz) > R) continue;
-        c.fillStyle = b.kind === 'repair' ? GREEN : b.kind === 'boss' ? '#ff2a6a' : RED;
+        c.fillStyle = b.kind === 'repair' ? GREEN : b.kind === 'overdrive' ? CYAN : b.kind === 'boss' ? '#ff2a6a' : RED;
         c.beginPath(); c.arc(cx - rx, cy - rz, b.kind === 'boss' ? 7 : 4.5, 0, Math.PI * 2); c.fill();
       }
       c.fillStyle = AMBER; c.beginPath(); c.moveTo(cx, cy - 9); c.lineTo(cx - 6, cy + 6); c.lineTo(cx + 6, cy + 6); c.fill();

@@ -26,6 +26,8 @@ export class MechBody {
   private runSpeed = 14;
   private jetMat?: THREE.MeshBasicMaterial;
   private visorMat?: THREE.MeshBasicMaterial;
+  private heatMat?: THREE.MeshBasicMaterial;
+  private enraged = false;
   private plumes = new JetPlumes(4);
   private jetOn = false;
   private _n = new THREE.Vector3();
@@ -108,7 +110,27 @@ export class MechBody {
         vent.position.set(-0.085 * this.height * invS, 0.015 * this.height * invS, side * 0.075 * this.height * invS);
         backBone.add(vent);
       }
+      // Diegetic heat exhaust slit on upper spine (glows orange -> molten red as reactor heats up)
+      this.heatMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x221008), toneMapped: false });
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.03 * this.height * invS, 0.06 * this.height * invS, 0.14 * this.height * invS), this.heatMat);
+      slit.position.set(-0.095 * this.height * invS, 0.065 * this.height * invS, 0);
+      backBone.add(slit);
     }
+  }
+
+  /** Diegetic reactor heat glow on the mech's back vents (0..100). */
+  setHeatGlow(heat: number) {
+    if (!this.heatMat || this.enraged) return;
+    const f = THREE.MathUtils.clamp((heat - 35) / 65, 0, 1);
+    if (f <= 0.01) this.heatMat.color.setRGB(0.14, 0.12, 0.1);
+    else this.heatMat.color.setRGB(0.4 + f * 3.4, 0.15 + f * 1.1 * (1 - f * 0.55), 0.04 + (f > 0.7 ? (f - 0.7) * 0.5 : 0));
+  }
+
+  /** Boss Phase 2 / Overcharge crimson core glow. */
+  setEnraged(on: boolean) {
+    this.enraged = on;
+    if (this.visorMat && on) this.visorMat.color.setHex(0xff1a10).multiplyScalar(4.2);
+    if (this.heatMat && on) this.heatMat.color.setHex(0xff2a10).multiplyScalar(3.6);
   }
 
   setJetting(on: boolean) {

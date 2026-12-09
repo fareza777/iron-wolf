@@ -10,7 +10,8 @@ const rndDir = (out = V()) => out.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normal
 interface Emitter { pos: THREE.Vector3; kind: 'fire' | 'smoke' | 'embers'; scale: number; acc: number; life: number; light?: THREE.PointLight }
 interface Debris { pos: THREE.Vector3; vel: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; life: number; scale: number; smoke: boolean }
 interface Flash { light: THREE.PointLight; t: number; dur: number; peak: number }
-interface Ring { mesh: THREE.Mesh; t: number; dur: number; size: number }
+interface Ring { mesh: THREE.Mesh; t: number; dur: number; size: number; fill?: boolean }
+interface Telegraph { grp: THREE.Group; fill: THREE.Mesh; t: number; dur: number; radius: number }
 
 export class Effects {
   readonly group = new THREE.Group();
@@ -19,6 +20,7 @@ export class Effects {
   private emitters: Emitter[] = [];
   private flashes: Flash[] = [];
   private rings: Ring[] = [];
+  private telegraphs: Telegraph[] = [];
   private debris: Debris[] = [];
   private debrisMesh: THREE.InstancedMesh;
   private decals: THREE.Mesh[] = [];
@@ -63,9 +65,30 @@ export class Effects {
     f.light.position.copy(pos); f.light.color.set(color); f.t = 0; f.dur = dur; f.peak = intensity;
   }
 
-  ring(pos: THREE.Vector3, size: number, dur = 0.55) {
+  ring(pos: THREE.Vector3, size: number, dur = 0.55, color = 0xffc88a) {
     const r = this.rings.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b));
-    r.mesh.position.set(pos.x, heightAt(pos.x, pos.z) + 0.3, pos.z); r.t = 0; r.dur = dur; r.size = size; r.mesh.visible = true;
+    r.mesh.position.set(pos.x, heightAt(pos.x, pos.z) + 0.35, pos.z);
+    (r.mesh.material as THREE.MeshBasicMaterial).color.set(color);
+    r.t = 0; r.dur = dur; r.size = size; r.mesh.visible = true;
+  }
+
+  /** Pulsing red ground danger zone telegraphing incoming boss missiles or artillery strikes. */
+  telegraph(pos: THREE.Vector3, radius: number, dur: number, color = 0xff2e1c) {
+    const grp = new THREE.Group();
+    const y = heightAt(pos.x, pos.z) + 0.3;
+    grp.position.set(pos.x, y, pos.z);
+    const outer = new THREE.Mesh(
+      new THREE.RingGeometry(radius * 0.9, radius, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.0), side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    );
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(radius, 28).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    fill.scale.setScalar(0.05);
+    grp.add(outer, fill);
+    this.group.add(grp);
+    this.telegraphs.push({ grp, fill, t: 0, dur, radius });
   }
 
   decal(pos: THREE.Vector3, size: number) {
@@ -77,63 +100,77 @@ export class Effects {
     d.scale.setScalar(size); d.visible = true;
   }
 
-  /** Crisp, high-contrast layered explosion (tight core flash + turbulent fire + billowing smoke + flying sparks). */
+  /** Crisp, high-contrast layered explosion (white-hot core + turbulent fireball + billowing smoke + ember arcs + ground shockwave). */
   explosion(pos: THREE.Vector3, scale = 1, opts: { debris?: number; ground?: boolean; color?: number } = {}) {
     const s = Math.min(scale, 2.2);
     const ground = opts.ground ?? pos.y - heightAt(pos.x, pos.z) < 3 * s;
-    // Brief hot flash core (never blinds the screen)
-    this.glow.spawn({ pos, life: 0.13, size: 11 * s, sizeEnd: 18 * s, color: 0xffe2b0, alpha: 1.15, alphaEnd: 0 });
-    const nFire = Math.min(18, Math.round(8 * s + 4));
+    const lod = this.fire.utilization > 0.72 ? 0.6 : 1;
+    // White-hot inner ignition + warm outer halo
+    this.glow.spawn({ pos, life: 0.09, size: 7.5 * s, sizeEnd: 13 * s, color: 0xfff8e6, alpha: 1.9, alphaEnd: 0 });
+    this.glow.spawn({ pos, life: 0.22, size: 12 * s, sizeEnd: 22 * s, color: 0xffa850, alpha: 1.15, alphaEnd: 0 });
+    const nFire = Math.min(20, Math.round((9 * s + 5) * lod));
     for (let i = 0; i < nFire; i++) {
       const d = rndDir(); if (ground) d.y = Math.abs(d.y) * 0.85 + 0.15;
       this.fire.spawn({
         pos: pos.clone().addScaledVector(d, rnd(0, 1.6 * s)),
-        vel: d.multiplyScalar(rnd(4, 14) * s),
-        life: rnd(0.32, 0.65),
-        size: rnd(2.2, 4.2) * s, sizeEnd: rnd(5.5, 9.5) * s,
-        color: 0xffb858, colorEnd: 0x8a1c04,
-        alpha: 0.95, alphaEnd: 0, drag: 2.6, gravity: -3.5, rotVel: rnd(-1.5, 1.5),
+        vel: d.multiplyScalar(rnd(5, 16) * s),
+        life: rnd(0.34, 0.72),
+        size: rnd(2.2, 4.4) * s, sizeEnd: rnd(6.0, 10.5) * s,
+        color: 0xffca6a, colorEnd: 0x8a1804,
+        alpha: 1.05, alphaEnd: 0, drag: 2.5, gravity: -3.8, rotVel: rnd(-1.6, 1.6),
       });
     }
-    const nSmoke = Math.min(14, Math.round(7 * s + 4));
+    const nSmoke = Math.min(14, Math.round((7 * s + 4) * lod));
     for (let i = 0; i < nSmoke; i++) {
       const d = rndDir(); if (ground) d.y = Math.abs(d.y) * 0.7 + 0.25;
-      const c = 0.09 + Math.random() * 0.07;
+      const c = 0.08 + Math.random() * 0.07;
       this.smoke.spawn({
         pos: pos.clone().addScaledVector(d, rnd(0, 2.2 * s)),
         vel: d.multiplyScalar(rnd(3, 9) * s),
         life: rnd(1.8, 3.8),
-        size: rnd(3.2, 5.5) * s, sizeEnd: rnd(10, 17) * s,
+        size: rnd(3.2, 5.8) * s, sizeEnd: rnd(10, 18) * s,
         color: new THREE.Color(c * 1.25, c * 1.1, c), colorEnd: new THREE.Color(0.34, 0.31, 0.28),
-        alpha: 0.68, alphaEnd: 0, drag: 1.5, gravity: -1.8, rotVel: rnd(-0.5, 0.5), fadeIn: 0.15,
+        alpha: 0.7, alphaEnd: 0, drag: 1.5, gravity: -1.9, rotVel: rnd(-0.5, 0.5), fadeIn: 0.14,
       });
     }
-    const nSparks = Math.min(36, Math.round(20 * s + 8));
+    const nSparks = Math.min(42, Math.round((24 * s + 10) * lod));
     for (let i = 0; i < nSparks; i++) {
-      const d = rndDir(); if (ground) d.y = Math.abs(d.y) + 0.1;
+      const d = rndDir(); if (ground) d.y = Math.abs(d.y) + 0.12;
       this.sparks.spawn({
-        pos, vel: d.multiplyScalar(rnd(24, 68) * s),
-        life: rnd(0.3, 0.95), size: rnd(0.22, 0.42) * s,
-        color: 0xffe090, colorEnd: 0xff4a10, alpha: 2.0, alphaEnd: 0, drag: 0.7, gravity: 20, stretch: 0.065,
+        pos, vel: d.multiplyScalar(rnd(26, 74) * s),
+        life: rnd(0.32, 1.05), size: rnd(0.22, 0.44) * s,
+        color: 0xffe8a0, colorEnd: 0xff4210, alpha: 2.3, alphaEnd: 0, drag: 0.65, gravity: 20, stretch: 0.07,
       });
     }
     if (ground) {
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < Math.round(10 * lod); i++) {
         const a = (i / 10) * Math.PI * 2 + rnd(-0.2, 0.2);
         const d = V().set(Math.cos(a), 0.1, Math.sin(a));
         this.dust.spawn({
-          pos: pos.clone().addScaledVector(d, 1.8 * s), vel: d.multiplyScalar(rnd(11, 20) * s),
-          life: rnd(1.2, 2.2), size: 3.5 * s, sizeEnd: 10 * s,
-          color: 0x826f59, colorEnd: 0x9c8c78, alpha: 0.52, alphaEnd: 0, drag: 2.6, rotVel: rnd(-0.5, 0.5), fadeIn: 0.08,
+          pos: pos.clone().addScaledVector(d, 1.8 * s), vel: d.multiplyScalar(rnd(12, 22) * s),
+          life: rnd(1.2, 2.2), size: 3.5 * s, sizeEnd: 11 * s,
+          color: 0x826f59, colorEnd: 0x9c8c78, alpha: 0.54, alphaEnd: 0, drag: 2.6, rotVel: rnd(-0.5, 0.5), fadeIn: 0.08,
         });
       }
-      this.ring(pos, 26 * s, 0.48);
+      this.ring(pos, 28 * s, 0.5);
       this.decal(pos, 7.5 * s + rnd(0, 2));
     }
-    const nd = opts.debris ?? Math.min(14, Math.round(6 * s));
+    const nd = opts.debris ?? Math.min(14, Math.round(6 * s * lod));
     for (let i = 0; i < nd; i++) this.spawnDebris(pos, s);
-    this.flash(pos.clone().setY(pos.y + 2.5), 550 * s, 0.45 + 0.2 * s);
+    this.flash(pos.clone().setY(pos.y + 2.5), 620 * s, 0.48 + 0.2 * s);
     this.shake = Math.min(1.0, this.shake + 0.28 * s);
+  }
+
+  /** Crisp golden-white weakpoint critical impact burst. */
+  critBurst(pos: THREE.Vector3) {
+    this.glow.spawn({ pos, life: 0.12, size: 5.5, sizeEnd: 9.0, color: 0xffe670, alpha: 2.2, alphaEnd: 0 });
+    for (let i = 0; i < 14; i++) {
+      const d = rndDir();
+      this.sparks.spawn({
+        pos, vel: d.multiplyScalar(rnd(26, 58)), life: rnd(0.2, 0.48), size: 0.26,
+        color: 0xfff4b0, colorEnd: 0xffaa20, alpha: 2.5, alphaEnd: 0, gravity: 18, stretch: 0.075, drag: 0.7,
+      });
+    }
   }
 
   spawnDebris(pos: THREE.Vector3, s: number) {
@@ -300,6 +337,20 @@ export class Effects {
       if (k >= 1) { r.mesh.visible = false; continue; }
       r.mesh.scale.setScalar(r.size * (0.2 + 0.8 * Math.sqrt(k)));
       (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.72;
+    }
+    for (let i = this.telegraphs.length - 1; i >= 0; i--) {
+      const tg = this.telegraphs[i];
+      tg.t += dt;
+      const k = Math.min(1, tg.t / tg.dur);
+      tg.fill.scale.setScalar(0.08 + 0.92 * k);
+      if (tg.t >= tg.dur) {
+        this.group.remove(tg.grp);
+        tg.grp.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); }
+        });
+        this.telegraphs.splice(i, 1);
+      }
     }
     let n = 0;
     for (let i = this.debris.length - 1; i >= 0; i--) {

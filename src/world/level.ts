@@ -55,8 +55,8 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor * 1.15, 0.5, 0.95);')
         .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = min(metalnessFactor, 0.55) * 0.75;')
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        float rimF = pow(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 4.0);
-        totalEmissiveRadiance += vec3(0.55, 0.5, 0.45) * rimF * 0.06;`);
+        float rimF = pow(clamp(1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0), 1e-4, 1.0), 3.4);
+        totalEmissiveRadiance += vec3(0.75, 0.65, 0.52) * rimF * 0.13;`);
       if (mechDust) {
         // dust and dried mud climbing the feet and shins (bind-pose height, so it sticks to the armour while walking)
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vMDust;')
@@ -124,6 +124,8 @@ interface Meta { meshes: THREE.Mesh[]; scale: number; size: THREE.Vector3; cente
 export class Level {
   readonly group = new THREE.Group();
   readonly colliders: Collider[] = [];
+  private grid = new Map<number, Collider[]>();
+  private static readonly CELL = 24;
   private beacons: THREE.MeshBasicMaterial[] = [];
   private waypointMesh?: THREE.Group;
   private objective?: ReturnType<typeof createObjectiveMarker>;
@@ -131,6 +133,26 @@ export class Level {
   private meta = new Map<PropName, Meta>();
 
   constructor(private assets: Assets, private fx: Effects) {}
+
+  private cellKey(cx: number, cz: number) { return ((cx + 512) << 10) | (cz + 512); }
+
+  private buildGrid() {
+    this.grid.clear();
+    const C = Level.CELL;
+    for (const col of this.colliders) {
+      const r = Math.hypot(col.hx, col.hz) + 6;
+      const x0 = Math.floor((col.x - r) / C), x1 = Math.floor((col.x + r) / C);
+      const z0 = Math.floor((col.z - r) / C), z1 = Math.floor((col.z + r) / C);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const k = this.cellKey(cx, cz);
+          let arr = this.grid.get(k);
+          if (!arr) { arr = []; this.grid.set(k, arr); }
+          arr.push(col);
+        }
+      }
+    }
+  }
 
   private getMeta(name: PropName) {
     let m = this.meta.get(name);
@@ -277,15 +299,15 @@ export class Level {
     this.colliders.push({ x, z, hx: 4.5, hz: 4.5, c: 1, s: 0, top: y + height, base: y });
   }
 
-  /** Procedural street floodlight mast with warm HDR amber lamp. */
+  /** Procedural street floodlight mast with warm HDR amber lamp (slim profile, offset cleanly from chase cam). */
   private addStreetlight(x: number, z: number, yaw: number) {
     const y = heightAt(x, z);
     const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = yaw;
     const poleMat = new THREE.MeshStandardMaterial({ color: 0x454340, metalness: 0.7, roughness: 0.6 });
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 14, 6), poleMat); pole.position.y = 7; g.add(pole);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 3.6), poleMat); arm.position.set(0, 13.8, 1.6); g.add(arm);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb454).multiplyScalar(2.8), toneMapped: false }));
-    lamp.position.set(0, 13.6, 3.1); g.add(lamp);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 13.5, 6), poleMat); pole.position.y = 6.75; g.add(pole);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 2.8), poleMat); arm.position.set(0, 13.3, 1.3); g.add(arm);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.18, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffb454).multiplyScalar(2.8), toneMapped: false }));
+    lamp.position.set(0, 13.15, 2.5); g.add(lamp);
     g.updateMatrixWorld(true);
     if (Math.abs(x * 7 + z) % 3 < 1) this.fx.sparkPts.push(lamp.getWorldPosition(new THREE.Vector3()));
     this.group.add(g);
@@ -354,36 +376,52 @@ export class Level {
     ];
     z3Buildings.forEach(([x, z, yaw], i) => this.placeBlock(x, z, yaw, i + 2));
 
-    // Streetlight masts along the main avenue (warm amber accents + depth cues)
-    for (const [x, z, yaw] of [[-13, 255, Math.PI / 2], [13, 215, -Math.PI / 2], [-13, 165, Math.PI / 2], [15, 105, -Math.PI / 2], [-11, 45, Math.PI / 2], [23, -15, -Math.PI / 2], [3, -75, Math.PI / 2], [33, -135, -Math.PI / 2]]) {
+    // === NEW SECTOR 2: EAST RAIL YARD / DOMINION RELAY OUTPOST (x: 70..165, z: 15..125) ===
+    this.addCommsTower(154, 64, 48);
+    this.place('lm_hall', 142, 118, 0.2);
+    this.place('lm_hall', 152, 14, -0.35);
+    this.place('container', 86, 86, 0.25); this.place('container', 96, 38, -0.4);
+    this.place('container', 124, 66, 1.4); this.place('container', 112, 92, -1.1);
+    this.place('tank_wreck', 74, 58, 0.8); this.place('mech_wreck', 132, 42, -0.9);
+    this.place('sandbags', 80, 102, 0.3); this.place('sandbags', 118, 28, -0.2);
+    this.place('jersey_barrier', 64, 96, 1.5); this.place('jersey_barrier', 64, 102, 1.55);
+    this.place('wrecked_car', 92, 114, 0.4); this.place('wrecked_car', 138, 82, 1.2);
+
+    // Streetlight masts along the main avenue (offset cleanly to avoid blocking chase camera)
+    for (const [x, z, yaw] of [[-16, 255, Math.PI / 2], [16, 215, -Math.PI / 2], [-16, 165, Math.PI / 2], [18, 105, -Math.PI / 2], [-15, 45, Math.PI / 2], [26, -15, -Math.PI / 2], [-2, -75, Math.PI / 2], [38, -135, -Math.PI / 2]]) {
       this.addStreetlight(x, z, yaw);
     }
 
     // Second row of blocks behind the avenue frontage so the city reads dense from the street
-    const back: [number, number][] = [[-86, 240], [88, 225], [-92, 170], [90, 150], [-84, 95], [86, 60], [-90, -110], [92, -120], [-80, -250], [-24, -330]];
+    const back: [number, number][] = [[-86, 240], [88, 225], [-92, 170], [90, 165], [-84, 95], [-90, -110], [92, -120], [-80, -250], [-24, -330], [176, 88], [174, 42]];
     back.forEach(([x, z], i) => this.placeBlock(x, z, i * 1.7, i + 3));
 
     // Kessel Refinery: colossal water-pump spires with tank farms and pipe racks (story landmark, visible from the whole valley)
     this.place('lm_spire', -122, 18, 0.3);
-    this.place('lm_spire', 118, -58, 1.9);
+    this.place('lm_spire', 118, -76, 1.9);
     this.place('lm_spire', 70, -322, 0.8, 1, false);
     for (const [n, x, z, yaw] of [
       ['lm_tank', -96, 46, 0], ['lm_tank_broken', -102, -8, 1], ['lm_tank', -142, 52, 2], ['lm_piperack', -100, 20, 0.35],
-      ['lm_tank', 92, -84, 0], ['lm_tank_broken', 142, -28, 2], ['lm_tank', 96, -26, 1.2], ['lm_piperack', 98, -56, 1.25],
+      ['lm_tank', 92, -98, 0], ['lm_tank_broken', 142, -46, 2], ['lm_tank', 96, -44, 1.2], ['lm_piperack', 98, -72, 1.25],
     ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
 
-    // Distant skyline silhouettes on the valley floor perimeter (deeply anchored, zero floating)
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + R() * 0.18;
-      const d = 295 + R() * 35;
-      this.place(KIT[i % KIT.length], Math.cos(a) * d, Math.sin(a) * d, Math.atan2(-Math.cos(a), -Math.sin(a)) + (R() - 0.5) * 0.6, 1, false, 0x8a847d, 0.5, false);
+    // Distant architectural skyline ring: shadowless ruined towers & spires deeply anchored on the outer ridge
+    const skylineKinds: PropName[] = ['bld_tower_c', 'bld_block_c', 'bld_block_a', 'lm_spire'];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + R() * 0.14;
+      const d = 315 + R() * 55;
+      const kind = skylineKinds[i % skylineKinds.length];
+      const sc = kind === 'lm_spire' ? 1.15 : 1.1 + R() * 0.5;
+      this.place(kind, Math.cos(a) * d, Math.sin(a) * d, Math.atan2(-Math.cos(a), -Math.sin(a)) + (R() - 0.5) * 0.7, sc, false, 0x7b756e, 6.0, false);
     }
 
-    // Flush all queued props into batched InstancedMeshes!
+    // Flush all queued props into batched InstancedMeshes & build fast spatial collider hash!
     this.flush();
+    this.buildGrid();
 
     // Grounded wreck fires (small, crisp, atmospheric — never blinding)
     const fires: [number, number, number][] = [[-24, 245, 0.85], [26, 200, 0.8], [38, 20, 0.9], [-32, -15, 0.85], [4, -172, 0.9], [54, -165, 1.0],
+      [74, 58, 0.85], [132, 42, 0.9],
       [11, 238, 0.5], [-13, 192, 0.55], [14, 122, 0.5], [-12, 82, 0.5], [18, -12, 0.55], [-16, -88, 0.5], [-34, -40, 0.7], [-16, -150, 0.7]];
     fires.forEach(([x, z, s], i) => this.fx.addFire(new THREE.Vector3(x, heightAt(x, z) + 1.0, z), s, Infinity, i < 4));
 
@@ -413,7 +451,9 @@ export class Level {
 
   resolve(p: THREE.Vector3, r: number, heightAbove = 0) {
     let hit = false;
-    for (const c of this.colliders) {
+    const list = this.grid.get(this.cellKey(Math.floor(p.x / Level.CELL), Math.floor(p.z / Level.CELL)));
+    if (!list) return false;
+    for (const c of list) {
       if (p.y + heightAbove < c.base || p.y > c.top) continue;
       const dx = p.x - c.x, dz = p.z - c.z;
       const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
@@ -437,7 +477,9 @@ export class Level {
   }
 
   inside(p: THREE.Vector3) {
-    for (const c of this.colliders) {
+    const list = this.grid.get(this.cellKey(Math.floor(p.x / Level.CELL), Math.floor(p.z / Level.CELL)));
+    if (!list) return false;
+    for (const c of list) {
       if (p.y < c.base || p.y > c.top) continue;
       const dx = p.x - c.x, dz = p.z - c.z;
       const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;

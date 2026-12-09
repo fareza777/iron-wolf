@@ -18,15 +18,17 @@ const FRAG = /* glsl */ `
 uniform float uTime; uniform float uThrust; uniform float uCore; uniform float uSeed;
 varying float vT; varying vec3 vN; varying vec3 vV;
 void main() {
-  float edge = abs(dot(normalize(vN), normalize(vV)));
+  float nLen = max(length(vN), 1e-4);
+  float vLen = max(length(vV), 1e-4);
+  float edge = clamp(abs(dot(vN / nLen, vV / vLen)), 1e-4, 1.0);
   float body = pow(edge, mix(1.1, 3.0, uCore));
-  float diamonds = 0.55 + 0.45 * pow(0.5 + 0.5 * cos(vT * 24.0 - uTime * 5.0), 2.0) * exp(-vT * 1.8);
+  float diamonds = 0.55 + 0.45 * pow(max(1e-4, 0.5 + 0.5 * cos(vT * 24.0 - uTime * 5.0)), 2.0) * exp(-max(0.0, vT) * 1.8);
   float flick = 0.85 + 0.15 * sin(uTime * 61.0 + uSeed);
   // outer flame: electric blue at the nozzle burning to orange; core: blue-white, short
   vec3 blue = vec3(0.25, 0.55, 1.0) * 2.6, white = vec3(0.75, 0.88, 1.0) * 2.4, orange = vec3(1.0, 0.38, 0.1) * 2.0;
   vec3 col = uCore > 0.5 ? mix(white, blue, smoothstep(0.0, 0.7, vT)) : mix(mix(blue, orange, smoothstep(0.1, 0.55, vT)), vec3(0.5, 0.18, 0.06), smoothstep(0.55, 1.0, vT));
-  float a = pow(max(0.0, 1.0 - vT), mix(1.3, 2.2, uCore)) * body * diamonds * flick * uThrust * mix(0.75, 1.0, uCore);
-  gl_FragColor = vec4(col * a, 1.0);
+  float a = pow(clamp(1.0 - vT, 1e-4, 1.0), mix(1.3, 2.2, uCore)) * body * diamonds * flick * max(0.0, uThrust) * mix(0.75, 1.0, uCore);
+  gl_FragColor = vec4(clamp(col * a, vec3(0.0), vec3(12.0)), 1.0);
 }`;
 
 /** Volumetric-looking jump-jet plumes (outer flame + white-hot core) for a mech's feet and back vents. */

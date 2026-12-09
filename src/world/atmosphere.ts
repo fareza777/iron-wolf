@@ -35,10 +35,12 @@ export function patchFog() {
     float dy = fDir.y * fDist;
     float heightTerm = abs(dy) > 0.01 ? (exp(-falloff * h0) - exp(-falloff * (h0 + dy))) / (falloff * dy) : exp(-falloff * h0);
     float fogAmt = 1.0 - exp(-dens * fDist * clamp(heightTerm, 0.0, 1.4));
-    float sunAmt = max(dot(fDir, ${v(SUN_DIR)}), 0.0);
-    vec3 fCol = mix(fogColor, vec3(1.05, 0.68, 0.42), pow(sunAmt, 5.0) * 0.65);
-    fCol += vec3(1.2, 0.78, 0.45) * pow(sunAmt, 36.0) * 0.3;
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, fCol, clamp(fogAmt, 0.0, 0.94));
+    float sunAmt = clamp(dot(fDir, ${v(SUN_DIR)}), 0.0001, 1.0);
+    vec3 fCol = mix(fogColor, vec3(1.08, 0.68, 0.40), pow(sunAmt, 5.0) * 0.68);
+    fCol += vec3(1.25, 0.78, 0.45) * pow(sunAmt, 36.0) * 0.34;
+    // Stronger distant aerial haze past 220m so perimeter hills & megacity skyline blend cinematically
+    float farBoost = smoothstep(210.0, 620.0, fDist) * 0.24;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fCol, clamp(fogAmt + farBoost, 0.0, 0.96));
   }
 #endif`;
 }
@@ -67,12 +69,12 @@ export function createSky(tex: THREE.Texture) {
           float n = fbm(cp * 1.3, 5);
           float cov = smoothstep(0.4, 0.7, n) * smoothstep(0.0, 0.12, d.y);
           float thick = smoothstep(0.55, 0.95, fbm(cp * 2.6 + 4.0, 2));
-          vec3 belly = vec3(0.16, 0.14, 0.15) * (1.0 - thick * 0.45);
-          vec3 rim = vec3(1.25, 0.62, 0.3) * pow(sunAmt, 6.0) * (1.0 - thick) * 1.4;
+          vec3 belly = vec3(0.15, 0.13, 0.17) * (1.0 - thick * 0.45);
+          vec3 rim = vec3(1.38, 0.66, 0.30) * pow(max(sunAmt, 1e-4), 5.5) * (1.0 - thick) * 1.55;
           c = mix(c, belly + rim, cov * 0.85);
         }
         // sun corona and the glow of burning districts along the horizon
-        c += vec3(1.3, 0.75, 0.4) * (pow(sunAmt, 220.0) * 3.0 + pow(sunAmt, 14.0) * 0.22);
+        c += vec3(1.35, 0.76, 0.40) * (pow(max(sunAmt, 1e-4), 200.0) * 3.2 + pow(max(sunAmt, 1e-4), 12.0) * 0.25);
         float band = exp(-abs(d.y) * 38.0);
         if (band > 0.02) {
           float burn = smoothstep(0.45, 0.85, fbm(vec2(atan(d.z, d.x) * 3.0, time * 0.05), 3));

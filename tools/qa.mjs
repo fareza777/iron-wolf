@@ -38,22 +38,60 @@ const scenarios = {
   },
   async full() {
     await page.click('#btn-start');
-    await sleep(22000); await shot('20-after-intro');
-    const killAll = () => qa(() => { const q = window.__qa; q.player.invulnerable = true; for (const e of q.mission.enemies) if (e.alive && !e.boss) e.damage(99999, e.pos); });
-    const tp = (x, z) => qa((x, z) => { const q = window.__qa; q.player.pos.set(x, q.player.pos.y, z); }, x, z);
-    for (let i = 0; i < 8; i++) { await sleep(1500); await killAll(); }
-    await shot('21-stage0-cleared');
-    await sleep(4000); await tp(12, 30);
-    await sleep(3000); await shot('22-ambush');
-    for (let i = 0; i < 10; i++) { await sleep(1500); await killAll(); }
-    await sleep(5000); await tp(30, -150);
-    await sleep(9000); await shot('23-boss-fight');
-    await qa(() => { const b = window.__qa.mission.boss; b.damage(b.maxHp * 0.55, b.pos); });
-    await sleep(2500); await shot('24-boss-phase2');
-    await qa(() => { const b = window.__qa.mission.boss; b.damage(99999, b.pos); });
-    for (const t of [1, 3, 6, 10]) { await sleep(t === 1 ? 1000 : (t === 3 ? 2000 : t === 6 ? 3000 : 4000)); await shot(`25-victory-${t}s`); }
-    await sleep(4000); await shot('26-end-screen');
+    await sleep(6500); await shot('20-sector1-highway');
+    console.log('gameplay fps', await fps());
+    const killAll = () => qa(() => { const q = window.__qa; q.player.invulnerable = true; for (const e of q.mission.enemies) if (e.alive && e.countsAsHostile && e.tier !== 'boss' && e.tier !== 'ironclad') e.damage(99999, e.pos); });
+    const killMajor = () => qa(() => { const q = window.__qa; for (const e of q.mission.enemies) if (e.alive && e.countsAsHostile) e.damage(99999, e.pos); });
+    const tp = (x, z) => qa((x, z) => { const q = window.__qa; q.player.pos.set(x, q.heightAt(x, z), z); }, x, z);
+    // Sector 1 clear
+    for (let i = 0; i < 6; i++) { await sleep(900); await killAll(); }
+    await sleep(2200);
+    // Sector 2: East Rail Yard Relays
+    await tp(95, 68);
+    await sleep(2500); await shot('21-sector2-railyard');
+    for (let i = 0; i < 5; i++) { await sleep(900); await killAll(); }
+    await sleep(2200);
+    // Sector 3: Refinery & Ironclad Mini-Boss
+    await tp(10, 10);
+    await sleep(2500); await shot('22-sector3-refinery');
+    for (let i = 0; i < 4; i++) { await sleep(900); await killAll(); }
+    await sleep(1800); await shot('23-sector3-ironclad');
+    await killMajor();
+    await sleep(2500);
+    // Sector 4: Scorched Approach
+    await tp(18, -110);
+    await sleep(2000); await shot('24-sector4-gauntlet');
+    for (let i = 0; i < 4; i++) { await sleep(900); await killAll(); }
+    await sleep(2200);
+    // Sector 5: Warlord Boss
+    await tp(22, -168);
+    await sleep(5500); await shot('25-sector5-warlord');
+    await qa(() => { const b = window.__qa.mission.boss; if (b) b.damage(b.maxHp * 0.55, b.pos); });
+    await sleep(2200); await shot('26-warlord-phase2');
+    await qa(() => { const b = window.__qa.mission.boss; if (b) b.damage(99999, b.pos); });
+    await sleep(11000); await shot('27-end-screen');
     console.log('end visible', await qa(() => !document.getElementById('end').classList.contains('hidden')), await qa(() => document.getElementById('end-stats').innerText));
+    // Test Survival mode quick check
+    await page.click('#btn-end-menu');
+    await sleep(800);
+    await page.click('#btn-survival');
+    await sleep(2200); await shot('28-survival-wave1');
+    // Test Dash + Jump Jets low altitude (verify zero black frame!)
+    await page.keyboard.press('KeyQ');
+    await page.keyboard.down('Space');
+    await sleep(900); await shot('29-dash-jets');
+    await page.keyboard.up('Space');
+    // Test Emergency Revive end-to-end: kill player -> defeat screen -> click #btn-revive -> verify alive & upright
+    await qa(() => { const q = window.__qa; q.player.invulnerable = false; q.player.damage(99999, q.player.pos); });
+    await sleep(3200);
+    await page.click('#btn-revive');
+    await sleep(1200);
+    const reviveState = await qa(() => {
+      const q = window.__qa;
+      return { alive: q.player.alive, armor: q.player.armor, rigEnabled: q.player.body.rig.enabled, endHidden: document.getElementById('end').classList.contains('hidden') };
+    });
+    console.log('revive check', JSON.stringify(reviveState));
+    await shot('30-after-revive');
   },
   async gait() {
     await qa(() => window.__qa.startGame(1));
