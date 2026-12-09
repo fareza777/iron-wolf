@@ -218,7 +218,7 @@ export class Mission {
     // === SECTOR 1: HIGHWAY 9 OVERPASS (Fast, empowering CrazyGames opener!) ===
     if (this.stage <= 0) {
       this.stage = 0;
-      hud.sector('SECTOR 1/10 · HIGHWAY 9');
+      hud.sector('CH 1/5 · HIGHWAY 9');
       this.setCombatTracking('Clear Highway 9 checkpoint', (e) => e.countsAsHostile);
       hud.radio('HASK', 'Wolf-4 is down by the overpass. Shoot red FUEL RACKS for chain blasts — clear the checkpoint!', 4.8, 'v_s1_wreck');
       // Wide-open, clearly visible spawns (zero overlap with cover/containers!)
@@ -242,7 +242,7 @@ export class Mission {
     // === SECTOR 2: EAST RAIL YARD — SABOTAGE 3 DOMINION RELAY BEACONS ===
     if (this.stage <= 1) {
       this.stage = 1;
-      hud.sector('SECTOR 2/10 · EAST RAIL YARD');
+      hud.sector('CH 1/5 · EAST RAIL YARD');
       this.setCombatTracking('Advance to East Rail Yard', null);
       hud.setWaypoint(V(105, 0, 68));
       hud.radio('HASK', 'Dominion jammers are up in the East Rail Yard. Push east and wreck all 3 Relay Beacons!', 4.5, 'v_s2_start');
@@ -275,7 +275,7 @@ export class Mission {
     // === SECTOR 3: KESSEL REFINERY — JACKAL AMBUSH, COOLANT VALVE & IRONCLAD MINI-BOSS ===
     if (this.stage <= 2) {
       this.stage = 2;
-      hud.sector('SECTOR 3/10 · REFINERY CORE');
+      hud.sector('CH 2/5 · REFINERY CORE');
       this.setCombatTracking('Breach Kessel Refinery', null);
       hud.setWaypoint(V(10, 0, 5));
       await this.until(() => p.pos.distanceTo(V(10, p.pos.y, 5)) < 75); this.guard(id);
@@ -336,7 +336,7 @@ export class Mission {
     // === SECTOR 4: SCORCHED APPROACH — LONG NIGHT TAKES AA FLAK & COMBINED ARMS GAUNTLET ===
     if (this.stage <= 3) {
       this.stage = 3;
-      hud.sector('SECTOR 4/10 · SCORCHED APPROACH');
+      hud.sector('CH 2/5 · SCORCHED APPROACH');
       this.setCombatTracking('Advance to Scorched Approach', null);
       hud.setWaypoint(V(18, 0, -130));
       // Dramatic story beat: Dropship Long Night gets hit by AA flak and has to break orbit!
@@ -361,7 +361,7 @@ export class Mission {
     // === SECTOR 5: KESSEL COMMS PLAZA — OVERLORD VARN ("WARLORD") ===
     if (this.stage <= 4) {
       this.stage = 4;
-      hud.sector('SECTOR 5/10 · COMMS PLAZA');
+      hud.sector('CH 3/5 · COMMS PLAZA');
       this.setCombatTracking('Advance to Kessel Comms Plaza', null);
       hud.setWaypoint(V(22, 0, -180));
       await this.until(() => p.pos.distanceTo(V(22, p.pos.y, -185)) < 72); this.guard(id);
@@ -383,10 +383,10 @@ export class Mission {
       this.boss = null;
       hud.boss(false);
       this.onSectorClear?.(450);
-      hud.titleCard('CHAPTER 1 CLEARED', 'CHAPTER 2: IRON TIDE');
-      hud.warn('WARLORD DESTROYED — CHAPTER 2 BEGINNING!', 2.8);
-      await this.wait(2.4); this.guard(id);
-      await this.offerUpgrade(id, 'CHAPTER 1 CLEARED — SELECT FIELD MOD');
+      hud.titleCard('WARLORD DESTROYED', 'WEST AQUIFER NEXT');
+      hud.warn('WARLORD DESTROYED — PUSH TO WEST AQUIFER!', 2.6);
+      await this.wait(2.2); this.guard(id);
+      await this.offerUpgrade(id, 'WARLORD DEFEATED — SELECT FIELD MOD');
     }
 
     // =========================================================================
@@ -396,7 +396,7 @@ export class Mission {
     // === SECTOR 6: WEST AQUIFER BASIN — SABOTAGE 3 PRESSURE PUMPS ===
     if (this.stage <= 5) {
       this.stage = 5;
-      hud.sector('SECTOR 6/10 · WEST AQUIFER BASIN');
+      hud.sector('CH 3/5 · WEST AQUIFER BASIN');
       this.setCombatTracking('Advance to West Aquifer Basin', null);
       hud.setWaypoint(V(-175, 0, -175));
       hud.radio('HASK', 'Warlord is scrap, but General Korr seized the West Aquifer Basin! Wreck all 3 Pressure Pumps!', 5.2, 'v_s6_start');
@@ -426,7 +426,7 @@ export class Mission {
     // === SECTOR 7: SHATTERED VIADUCT — GENERAL KORR'S JACKAL HUNTER PACK ===
     if (this.stage <= 6) {
       this.stage = 6;
-      hud.sector('SECTOR 7/10 · SHATTERED VIADUCT');
+      hud.sector('CH 4/5 · SHATTERED VIADUCT');
       this.setCombatTracking('Advance to Shattered Viaduct', null);
       hud.setWaypoint(V(-230, 0, -20));
       hud.radio('KORR', 'Varn was reckless. Let us see how your relic handles my Hunter Pack in the Shattered Viaduct.', 4.8, 'v_s7_viaduct');
@@ -449,7 +449,7 @@ export class Mission {
     // === SECTOR 8: ASHEN FUEL DEPOT — DETONATE 4 EXPLOSIVE FUEL SILOS + IRONCLAD ENFORCER ===
     if (this.stage <= 7) {
       this.stage = 7;
-      hud.sector('SECTOR 8/10 · ASHEN FUEL DEPOT');
+      hud.sector('CH 4/5 · ASHEN FUEL DEPOT');
       this.setCombatTracking('Advance to Ashen Fuel Depot', null);
       hud.setWaypoint(V(-165, 0, 165));
       hud.radio('HASK', 'Push into the Ashen Fuel Depot, Mara! Detonate all 4 Fuel Silos — starve their drop fleet!', 4.6, 'v_s8_depot');
@@ -487,7 +487,7 @@ export class Mission {
     // === SECTOR 9: SUNKEN REACTOR YARD — DESTROY 3 AA SHIELD NODES + LONG NIGHT RESUPPLY ===
     if (this.stage <= 8) {
       this.stage = 8;
-      hud.sector('SECTOR 9/10 · SUNKEN REACTOR YARD');
+      hud.sector('CH 5/5 · SUNKEN REACTOR YARD');
       this.setCombatTracking('Advance to Sunken Reactor Yard', null);
       hud.setWaypoint(V(205, 0, -145));
       hud.radio('HASK', 'Long Night is back on approach, but Korr\'s anti-air grid has the sky locked! Destroy those 3 Shield Nodes!', 5.0, 'v_s9_reactor');
@@ -522,7 +522,7 @@ export class Mission {
 
     // === SECTOR 10: DOMINION CITADEL — FINAL BOSS: APEX DREADNOUGHT "SIEGEBREAKER" (GEN. KORR) ===
     this.stage = 9;
-    hud.sector('SECTOR 10/10 · DOMINION CITADEL');
+    hud.sector('CH 5/5 · DOMINION CITADEL');
     this.setCombatTracking('Assault Dominion Citadel', null);
     hud.setWaypoint(V(245, 0, -262));
     await this.until(() => p.pos.distanceTo(V(245, p.pos.y, -262)) < 80); this.guard(id);
@@ -688,7 +688,7 @@ export class Mission {
     // Instant visual open straight into hot-drop (clean unobstructed drop corridor!)
     hud.fade(false);
     this.onDropshipFlyby?.(V(-90, 128, 360), V(110, 140, 140), 6.2, false);
-    hud.titleCard('10-SECTOR CAMPAIGN · 2 CHAPTERS', 'IRON WOLF');
+    hud.titleCard('5-CHAPTER CAMPAIGN · 10 ZONES', 'IRON WOLF');
     hud.radio('HASK', 'Seventh Lance is gone, Mara. Kessel Refinery falls tonight unless you hold it — hot-drop live!', 4.4, 'v_intro');
 
     let t = 0;

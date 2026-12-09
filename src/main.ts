@@ -24,11 +24,18 @@ import { tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
 
-interface Career { bestScore: number; bestRank: string; maxWave: number; totalKills: number; bestTime: number }
+interface Career { bestScore: number; bestRank: string; maxWave: number; totalKills: number; bestTime: number; maxStage: number }
 function loadCareer(): Career {
-  try { return Object.assign({ bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0 }, JSON.parse(localStorage.getItem('iw_career') ?? '{}')); }
-  catch { return { bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0 }; }
+  try { return Object.assign({ bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0, maxStage: 0 }, JSON.parse(localStorage.getItem('iw_career') ?? '{}')); }
+  catch { return { bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0, maxStage: 0 }; }
 }
+const CHAPTERS = [
+  { ch: 1, stage: 0, name: 'CHAPTER 1 · HIGHWAY BREACH', zones: 'Highway 9 Overpass & East Rail Yard · 3 Relays' },
+  { ch: 2, stage: 2, name: 'CHAPTER 2 · REFINERY SIEGE', zones: 'Kessel Refinery & Scorched Approach · Mini-Boss: Ironclad' },
+  { ch: 3, stage: 4, name: 'CHAPTER 3 · THE WARLORD', zones: 'Comms Plaza & West Aquifer Basin · Boss: Warlord Varn' },
+  { ch: 4, stage: 6, name: 'CHAPTER 4 · SCORCHED FRONT', zones: 'Shattered Viaduct & Ashen Fuel Depot · Ironclad Enforcer' },
+  { ch: 5, stage: 8, name: 'CHAPTER 5 · DOMINION CITADEL', zones: 'Sunken Reactor Yard & Citadel · Final Boss: Siegebreaker' },
+];
 const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 function saveCareer(c: Career) {
   try { localStorage.setItem('iw_career', JSON.stringify(c)); } catch { /* ignore */ }
@@ -160,7 +167,11 @@ async function boot() {
   };
   player.onDamaged = (a, rel) => hud.damage(a, rel);
   const mission = new Mission(g, player, proj);
-  mission.onSectorClear = (bonus) => addScrap(bonus);
+  mission.onSectorClear = (bonus) => {
+    addScrap(bonus);
+    const c = loadCareer();
+    if (mission.stage + 1 > c.maxStage) { c.maxStage = mission.stage + 1; saveCareer(c); }
+  };
   mission.onDropshipFlyby = (from, to, dur = 7.2, flak = false) => {
     let flakAcc = 0;
     dropship.flyby(from, to, dur, flak ? (pos, frac) => {
@@ -182,7 +193,7 @@ async function boot() {
     if (ts) ts.textContent = `${hangar.scrap.toLocaleString()} SCRAP`;
     $('career-bar').innerHTML = c.totalKills > 0
       ? `<div>BEST SCORE<b>${c.bestScore.toLocaleString()}</b></div><div>RANK<b>${c.bestRank}</b></div>${c.bestTime > 0 ? `<div>BEST TIME<b>${fmtTime(c.bestTime)}</b></div>` : ''}<div>MAX WAVE<b>${c.maxWave}</b></div><div>TOTAL KILLS<b>${c.totalKills}</b></div>`
-      : `<div>10-SECTOR CAMPAIGN (2 CHAPTERS) · ENDLESS SURVIVAL · BOSS RUSH · HANGAR &amp; 3 WEAPONS</div>`;
+      : `<div>5-CHAPTER CAMPAIGN (10 ZONES) · ENDLESS SURVIVAL · BOSS RUSH · HANGAR &amp; 3 WEAPONS</div>`;
   };
   renderCareer();
 
@@ -343,6 +354,7 @@ async function boot() {
     player.setPrimaryWeapon(hangar.weapon, true);
     $('title').classList.add('hidden');
     $('hangar').classList.add('hidden');
+    $('chapters').classList.add('hidden');
     $('end').classList.add('hidden');
     $('settings').classList.add('hidden');
     $('upgrade-screen').classList.add('hidden');
@@ -358,8 +370,36 @@ async function boot() {
     setTimeout(() => mission.start(stage, mode), 220);
   };
 
-  $('btn-start').addEventListener('click', () => startGame(0, 'campaign', true));
-  $('btn-ch2').addEventListener('click', () => startGame(5, 'campaign', true));
+  // Unified 5-Chapter Campaign Selector (QA mode auto-deploys Chapter 1 for zero-click automation)
+  const openChapters = () => {
+    const c = loadCareer();
+    const list = $('ch-list');
+    list.innerHTML = '';
+    const nextStage = Math.min(8, Math.floor(c.maxStage / 2) * 2);
+    const nextCh = Math.floor(nextStage / 2) + 1;
+    $('btn-ch-deploy').textContent = c.maxStage >= 2 && c.maxStage < 10 ? `CONTINUE CHAPTER ${nextCh}` : 'START CHAPTER 1';
+    for (const ch of CHAPTERS) {
+      const done = c.maxStage >= ch.stage + 2;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ch-row' + (done ? ' done' : '');
+      b.innerHTML = `<div><div class="ch-num">${ch.name}</div><div class="ch-meta">${ch.zones}</div></div><span class="ch-go">${done ? 'CLEARED · REPLAY' : 'DEPLOY →'}</span>`;
+      b.addEventListener('click', () => startGame(ch.stage, 'campaign', true));
+      list.appendChild(b);
+    }
+    $('chapters').classList.remove('hidden');
+  };
+  $('btn-start').addEventListener('click', () => {
+    audio.resume();
+    if (input.qa) startGame(0, 'campaign', true);
+    else openChapters();
+  });
+  $('btn-ch-deploy').addEventListener('click', () => {
+    const c = loadCareer();
+    const st = c.maxStage >= 2 && c.maxStage < 10 ? Math.min(8, Math.floor(c.maxStage / 2) * 2) : 0;
+    startGame(st, 'campaign', true);
+  });
+  $('btn-ch-close').addEventListener('click', () => $('chapters').classList.add('hidden'));
   $('btn-survival').addEventListener('click', () => startGame(0, 'survival', true));
   $('btn-bossrush').addEventListener('click', () => startGame(0, 'bossrush', true));
   $('btn-restart').addEventListener('click', async () => {
@@ -433,7 +473,7 @@ async function boot() {
       ? 'KESSEL COMPACT VICTORY — TRY SURVIVAL OR BOSS RUSH'
       : currentMode === 'survival'
         ? `HIGHEST WAVE: ${c.maxWave} · BEST SCORE: ${c.bestScore.toLocaleString()}`
-        : `CHECKPOINT SAVED AT SECTOR ${mission.stage + 1}/10`;
+        : `CHECKPOINT SAVED · CHAPTER ${Math.floor(mission.stage / 2) + 1}/5 (ZONE ${mission.stage + 1}/10)`;
     $('end-stats').innerHTML =
       `<div><b>SCORE</b>${s.score.toLocaleString()} (MAX x${Math.max(1, s.maxCombo)})</div>` +
       `<div><b>TIME</b>${fmtTime(s.time)}${c.bestTime > 0 ? ` · BEST ${fmtTime(c.bestTime)}` : ''}</div>` +
