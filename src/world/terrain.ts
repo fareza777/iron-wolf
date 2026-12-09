@@ -44,11 +44,10 @@ function computeHeight(x: number, z: number) {
   let h = (fbm(x * 0.006, z * 0.006, 4) - 0.5) * 11
     + (fbm(x * 0.03 + 7, z * 0.03, 3) - 0.5) * 1.6
     + (fbm(x * 0.09 + 3, z * 0.09, 2) - 0.5) * 0.6;
-  const rim = THREE.MathUtils.smoothstep(r, WORLD.playRadius - 24, WORLD.playRadius + 160);
-  // Stepped jagged mesa/ridge feel on the perimeter mountains
-  const ridge = fbm(x * 0.012 + 3, z * 0.012, 4);
-  const terraced = ridge * 0.65 + Math.floor(ridge * 6) / 6 * 0.35;
-  h += rim * (44 + terraced * 92);
+  const rim = THREE.MathUtils.smoothstep(r, WORLD.playRadius - 24, WORLD.playRadius + 165);
+  // Natural sweeping desert mountain ridge profile around the valley bowl
+  const ridge = fbm(x * 0.009 + 3, z * 0.009, 4) * 0.72 + fbm(x * 0.022 - 4, z * 0.022, 3) * 0.28;
+  h += rim * (38 + ridge * 82);
   // Grade main highway, East Relay Outpost yard, and Boss Plaza smoothly for clean mech combat
   const rm = 1 - THREE.MathUtils.smoothstep(distToRoad(x, z), 9, 26);
   const plaza = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - 22, z + 210), 48, 88);

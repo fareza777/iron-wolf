@@ -30,10 +30,9 @@ const ASSETS = {
   buildings: { src: 'buildings', tex: 512, occ: 1024, q: 78, occSmall: /^(lm_tank|lm_piperack|lm_hall|lm_overpass|bld_shops|bld_block_b)/ },
   // Blender cockpit (tools/blender/gen_cockpit.py): AO lightmap in the occlusion slot, live MFD screens swapped in at runtime
   cockpit: { src: 'cockpit', tex: 1024, occ: 512, q: 82, keepAttr: true },
-  // Blender studio world dressing & canyon cliffs (tools/blender/gen_world_kit.py)
+  // Blender studio world dressing (pylons) & detailed military combat props (turret, relay, fuel rack)
   world_kit: { src: 'world_kit', tex: 512, q: 78 },
-  // Blender modular breakable armor plates & endoskeleton (tools/blender/gen_armor_kit.py)
-  armor_kit: { src: 'armor_kit', tex: 512, q: 82 },
+  combat_props: { src: 'combat_props', tex: 512, q: 82 },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],

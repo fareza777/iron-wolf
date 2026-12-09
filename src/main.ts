@@ -13,7 +13,6 @@ import { Projectiles } from './game/projectiles';
 import { Player } from './game/player';
 import { Mission } from './game/mission';
 import { Cockpit3D } from './game/cockpit';
-import { DetachedArmorPool } from './game/armor';
 import { defaultMods, freshStats, type Game, type GameMode } from './game/context';
 import type { FieldUpgrade } from './game/upgrades';
 import { WORLD } from './config';
@@ -91,7 +90,6 @@ async function boot() {
   if (dbg.has('noshadow')) lights.sun.castShadow = false;
   scene.add(createTerrain(assets));
   const fx = new Effects(scene);
-  const armorPool = new DetachedArmorPool(scene);
   const sunShafts = createSunShafts();
   scene.add(sunShafts.group);
   const level = new Level(assets, fx);
@@ -104,7 +102,7 @@ async function boot() {
   fx.addEmbers(embers.pos);
 
   const g: Game = {
-    scene, fx, audio, level, assets, input, renderer, hud, armorPool,
+    scene, fx, audio, level, assets, input, renderer, hud,
     targets: [], timeScale: 1, hitstop: 0, mode: 'campaign',
     mods: defaultMods(), stats: freshStats(),
   };
@@ -415,7 +413,6 @@ async function boot() {
     scatter.update(nowSec);
     sunShafts.update(nowSec);
     level.update(nowSec, playing ? hud.getWaypoint() : null, renderer.camera.position);
-    armorPool.update(dt, fx);
     fx.update(dt, renderer.camera.position);
     lights.follow(player.pos);
     audio.setListener(renderer.camera.position);

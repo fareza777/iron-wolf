@@ -6,7 +6,6 @@ import type { Assets } from '../core/assets';
 import type { Input } from '../core/input';
 import type { Renderer } from '../core/renderer';
 import type { Hud } from '../ui/hud';
-import type { DetachedArmorPool } from './armor';
 
 export type Team = 'player' | 'enemy';
 export type GameMode = 'campaign' | 'survival' | 'bossrush';
@@ -73,7 +72,6 @@ export interface Game {
   input: Input;
   renderer: Renderer;
   hud: Hud;
-  armorPool: DetachedArmorPool;
   targets: Damageable[];
   timeScale: number;
   hitstop: number;

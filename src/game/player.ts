@@ -59,10 +59,7 @@ export class Player implements Damageable {
   get isGrounded() { return this.grounded; }
 
   constructor(private g: Game, private proj: Projectiles) {
-    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height, {
-      friendly: true, visorColor: 0x6ee8ff,
-      assets: g.assets, armorPool: g.armorPool, faction: 'compact', maxHp: PLAYER.armor,
-    });
+    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height, { friendly: true, visorColor: 0x6ee8ff });
     g.scene.add(this.body.root);
     this.rig = new CameraRig(g.renderer.camera);
     this.rig.blocked = (p) => g.level.inside(p);
@@ -127,11 +124,7 @@ export class Player implements Damageable {
     this.armor -= finalAmt;
     this.g.stats.damageTaken += finalAmt;
     this.body.flash(Math.min(0.6, finalAmt / 60));
-    const armRes = this.body.recordImpact(at, finalAmt, Math.max(0, this.armor) / this.maxArmor, this.g.fx, this.g.audio);
-    if (armRes.broken) {
-      this.g.hud.warn(`WARNING: ${armRes.broken.label} SHATTERED!`, 2.0);
-      this.g.fx.shake = Math.min(1.0, this.g.fx.shake + 0.4);
-    }
+    this.body.recordImpact(at, Math.max(0, this.armor) / this.maxArmor, this.g.fx);
     this.g.fx.shake = Math.min(1.0, this.g.fx.shake + finalAmt / 140);
     this.g.renderer.pulseChroma(finalAmt / 90);
     this.g.audio.play('hit_metal', { pos: at, volume: 0.75, rate: 0.7, minGap: 0.05 });
@@ -353,7 +346,7 @@ export class Player implements Damageable {
     this.body.setMotion(this.vel, this.grounded);
     this.body.setJetting(jetting || this.dashT > 0);
     this.body.setHeatGlow(this.heat);
-    this.body.update(dt, g.fx);
+    this.body.update(dt);
     this.engine?.set(0.14 + speed / PLAYER.runSpeed * 0.16, 0.85 + speed / PLAYER.runSpeed * 0.35);
 
     // --- pure manual aiming (100% faithful to crosshair, zero magnetic auto-aim pull!)

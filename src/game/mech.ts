@@ -4,10 +4,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { repairTripoTexture, type MechScorchUniforms } from '../world/level';
 import { MechRig } from './procedural';
 import { JetPlumes } from '../vfx/jet';
-import { ModularArmor, type DetachedArmorPool, type ArmorZoneId } from './armor';
-import type { Assets } from '../core/assets';
 import type { Effects } from '../vfx/effects';
-import type { Audio } from '../core/audio';
 import { heightAt } from '../world/terrain';
 
 let contactShadowTex: THREE.CanvasTexture | null = null;
@@ -16,8 +13,8 @@ function getContactShadowTex() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const ctx = c.getContext('2d')!;
   const g = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-  g.addColorStop(0, 'rgba(0,0,0,0.68)');
-  g.addColorStop(0.55, 'rgba(0,0,0,0.34)');
+  g.addColorStop(0, 'rgba(0,0,0,0.62)');
+  g.addColorStop(0.55, 'rgba(0,0,0,0.28)');
   g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
   contactShadowTex = new THREE.CanvasTexture(c);
@@ -26,7 +23,7 @@ function getContactShadowTex() {
 
 const _localHit = new THREE.Vector3();
 
-/** Skinned, mechanically animated battlemech body with modular breakable 3D armor, molten scorch shader, and contact shadow. */
+/** Skinned, mechanically animated battlemech body with tight battle-scorch shader, realistic armor spall, limp state, and contact shadow. */
 export class MechBody {
   readonly root = new THREE.Group();
   readonly tilt = new THREE.Group();
@@ -35,7 +32,6 @@ export class MechBody {
   readonly actions = new Map<string, THREE.AnimationAction>();
   readonly height: number;
   readonly rig: MechRig;
-  armor: ModularArmor | null = null;
   torsoYaw = 0;
   onFootstep?: (pos: THREE.Vector3, leg: number) => void;
 
@@ -43,6 +39,7 @@ export class MechBody {
   private mats: THREE.MeshStandardMaterial[] = [];
   private scorch: MechScorchUniforms;
   private hitSlot = 0;
+  private lastSpallTier = 4;
   private shadowMesh: THREE.Mesh;
   private flashT = 0;
   private oneShot: string | null = null;
@@ -58,14 +55,7 @@ export class MechBody {
   private _n = new THREE.Vector3();
   private _d = new THREE.Vector3();
 
-  constructor(
-    gltf: GLTF,
-    height: number,
-    opts: {
-      tint?: number; visorColor?: number; friendly?: boolean;
-      assets?: Assets; armorPool?: DetachedArmorPool; faction?: 'compact' | 'dominion' | 'ironclad'; maxHp?: number;
-    } = {},
-  ) {
+  constructor(gltf: GLTF, height: number, opts: { tint?: number; visorColor?: number; friendly?: boolean } = {}) {
     this.model = cloneSkinned(gltf.scene);
     const box = new THREE.Box3().setFromObject(this.model);
     const size = box.getSize(new THREE.Vector3());
@@ -127,17 +117,9 @@ export class MechBody {
     this.attachGlows(opts.visorColor ?? (opts.friendly ? 0x6ce8ff : 0xff2a1a), s);
     this.root.add(this.plumes.group);
 
-    // Attach 6-zone modular breakable 3D armor plates + exposed mechanical endoskeleton!
-    if (opts.assets && opts.armorPool) {
-      this.armor = new ModularArmor(
-        opts.assets, opts.armorPool, (n) => this.bones.get(n),
-        height, s, opts.faction ?? (opts.friendly ? 'compact' : 'dominion'), opts.maxHp ?? 1000,
-      );
-    }
-
-    // Ground contact shadow disc (grounds every mech crisply even without real-time N8AO)
+    // Subtle ground contact shadow disc beneath feet
     const shMat = new THREE.MeshBasicMaterial({ map: getContactShadowTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    this.shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(height * 0.95, height * 0.95).rotateX(-Math.PI / 2), shMat);
+    this.shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(height * 0.9, height * 0.9).rotateX(-Math.PI / 2), shMat);
     this.shadowMesh.renderOrder = 1;
     this.root.add(this.shadowMesh);
   }
@@ -167,22 +149,27 @@ export class MechBody {
     }
   }
 
-  /** Record a real-time impact: stamps glowing molten battle-scorch crater on shader AND damages/detaches modular 3D armor plates! */
-  recordImpact(worldAt: THREE.Vector3, dmg: number, hpFrac: number, fx: Effects, audio: Audio): { exposed: boolean; broken?: { id: ArmorZoneId; label: string } } {
+  /** Stamp a tight scorch mark at impact point, launch flying metal armor spall on major damage milestones, and engage subtle limp below 30% HP. */
+  recordImpact(worldAt: THREE.Vector3, hpFrac: number, fx: Effects) {
     this.scorch.uWear.value = THREE.MathUtils.clamp(1 - hpFrac, 0, 1);
     _localHit.copy(worldAt);
     this.model.worldToLocal(_localHit);
     const slot = this.scorch.uHits.value[this.hitSlot++ % 4];
     slot.set(_localHit.x, _localHit.y, _localHit.z, 1.0);
-    if (!this.armor) return { exposed: false };
-    const res = this.armor.damageAt(worldAt, dmg, fx, audio);
-    this.rig.damagedLeg = this.armor.damagedLeg;
-    return res;
+
+    // Every 25% HP drop blasts realistic flying metallic armor debris shards from the hit point
+    const tier = Math.floor(Math.max(0, hpFrac) * 4);
+    if (tier < this.lastSpallTier) {
+      this.lastSpallTier = tier;
+      for (let i = 0; i < 6; i++) fx.spawnDebris(worldAt, 0.85);
+      fx.explosion(worldAt.clone(), 0.42, { debris: 0, ground: false });
+    }
+    // Natural battle-damaged limp when critically damaged (< 30% HP)
+    if (hpFrac < 0.3 && !this.rig.damagedLeg) this.rig.damagedLeg = 'L';
   }
 
-  /** Reset all armor plates, battle scorch craters, and limp state (on spawn/revive). */
   restoreArmor() {
-    this.armor?.restoreAll();
+    this.lastSpallTier = 4;
     this.rig.damagedLeg = null;
     this.scorch.uWear.value = 0;
     for (const h of this.scorch.uHits.value) h.set(0, 0, 0, 0);
@@ -246,7 +233,7 @@ export class MechBody {
   placeFeet() { this.root.updateMatrixWorld(true); this.rig.reset(); }
   flash(amount = 1) { this.flashT = Math.max(this.flashT, amount); }
 
-  update(dt: number, fx?: Effects) {
+  update(dt: number) {
     if (this.oneShot) {
       this.mixer.update(dt);
       this.root.updateMatrixWorld(true);
@@ -254,20 +241,18 @@ export class MechBody {
       this.rig.update(dt, this.vel, this.grounded, this.torsoYaw, this.runSpeed);
     }
     this.updatePlumes(dt);
-    if (fx) this.armor?.update(dt, fx);
 
-    // Cool molten impact scorch rims slowly while keeping dark permanent carbon scars (w floor = 0.14)
+    // Cool molten impact rims smoothly while retaining tight dark carbon scars
     for (const h of this.scorch.uHits.value) {
-      if (h.w > 0.14) h.w = Math.max(0.14, h.w - dt * 0.15);
+      if (h.w > 0.16) h.w = Math.max(0.16, h.w - dt * 0.2);
     }
 
-    // Pin contact shadow to ground height beneath mech (fades smoothly while airborne on jump jets)
     const gh = heightAt(this.root.position.x, this.root.position.z);
     const alt = Math.max(0, this.root.position.y - gh);
     this.shadowMesh.position.y = gh - this.root.position.y + 0.14;
     const shScale = Math.max(0.45, 1 - alt / 24);
     this.shadowMesh.scale.setScalar(shScale);
-    (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0.12, 0.85 - alt / 22);
+    (this.shadowMesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0.12, 0.78 - alt / 22);
 
     if (this.flashT > 0) {
       this.flashT = Math.max(0, this.flashT - dt * 6);

@@ -93,46 +93,39 @@ export abstract class Enemy implements Damageable {
   }
 }
 
-/** Destructible red hazard fuel tanks placed around combat arenas: shoot to trigger a massive 24m chain-reaction blast! */
+function combatPropPart(g: Game, partName: string) {
+  const src = g.assets.get('combat_props')?.scene.getObjectByName(partName);
+  const root = src ? src.clone(true) : new THREE.Group();
+  const mats: THREE.MeshStandardMaterial[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    mat.envMapIntensity = 0.65;
+    if (!/glow/.test(mat.name)) { mat.emissive = new THREE.Color(0); mats.push(mat); }
+    m.material = mat;
+    m.castShadow = true; m.receiveShadow = true;
+  });
+  return { root, mats };
+}
+
+/** Destructible 3-tank military fuel skid (Blender hard-surface combat_props.glb): shoot for a 24m chain-reaction blast! */
 export class ExplosiveBarrel extends Enemy {
-  readonly label = 'FUEL TANK';
-  radius = 3.0;
+  readonly label = 'FUEL RACK';
+  radius = 2.8;
   countsAsHostile = false;
-  private pulseMat: THREE.MeshBasicMaterial;
-  private t = Math.random() * 6;
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
     super(g, proj, player, 35, 100);
-    const grp = new THREE.Group();
-    const drumMat = new THREE.MeshStandardMaterial({ color: 0x7f261e, roughness: 0.72, metalness: 0.35 });
-    const bandMat = new THREE.MeshStandardMaterial({ color: 0xba8828, roughness: 0.75, metalness: 0.25 });
-    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2a2826, roughness: 0.68, metalness: 0.65 });
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 3.8, 12), drumMat);
-    drum.position.y = 1.9; drum.castShadow = true; drum.receiveShadow = true;
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 0.55, 12), bandMat);
-    band.position.y = 2.25;
-    const rib1 = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.08, 6, 14).rotateX(Math.PI / 2), steelMat);
-    rib1.position.y = 1.1;
-    const rib2 = rib1.clone(); rib2.position.y = 2.9;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.45, 12), steelMat);
-    cap.position.y = 4.0;
-    this.pulseMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4220).multiplyScalar(2.2), toneMapped: false });
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), this.pulseMat);
-    beacon.position.y = 4.35;
-    grp.add(drum, band, rib1, rib2, cap, beacon);
-    this.mats = [drumMat];
+    const { root, mats } = combatPropPart(g, 'fuel_barrel');
+    this.mats = mats;
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
-    grp.position.copy(this.pos);
-    this.root = grp;
+    root.position.copy(this.pos);
+    root.rotation.y = Math.random() * Math.PI * 2;
+    this.root = root;
     g.scene.add(this.root);
   }
-  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 2.4); }
-  update(dt: number) {
-    this.tickFlash(dt);
-    if (!this.alive) return;
-    this.t += dt * 4.5;
-    const k = 1.6 + Math.sin(this.t) * 0.9;
-    this.pulseMat.color.setRGB(1.0 * k, 0.22 * k, 0.08 * k);
-  }
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 1.5); }
+  update(dt: number) { this.tickFlash(dt); }
   protected die() {
     const c = this.center(new THREE.Vector3());
     this.proj.explode(c, 420, 24, 'all', 1.75);
@@ -142,39 +135,30 @@ export class ExplosiveBarrel extends Enemy {
   }
 }
 
-/** Automated Dominion defense bunker turret guarding outposts & relay beacons. */
+/** Detailed Dominion automated armored bunker turret (Blender hard-surface turret_base + rotating twin-barrel turret_head). */
 export class LaserTurret extends Enemy {
   readonly label = 'DEFENSE TURRET';
-  radius = 3.4;
+  radius = 3.6;
   private head = new THREE.Group();
   private yaw = 0;
   private fireT = rnd(1.5, 3.0);
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
     super(g, proj, player, 240, 280);
     const grp = new THREE.Group();
-    const baseMat = new THREE.MeshStandardMaterial({ color: 0x383634, roughness: 0.85, metalness: 0.45 });
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x262426, roughness: 0.65, metalness: 0.55 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 3.2, 3.2, 8), baseMat);
-    base.position.y = 1.6; base.castShadow = true; base.receiveShadow = true;
-    grp.add(base);
-    this.head.position.y = 3.8;
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.0, 3.8), armorMat);
-    hull.castShadow = true;
-    const barrelL = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 4.4, 8).rotateX(Math.PI / 2), baseMat);
-    barrelL.position.set(-0.9, 0.1, 2.5);
-    const barrelR = barrelL.clone(); barrelR.position.x = 0.9;
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a1c).multiplyScalar(3.2), toneMapped: false }));
-    eye.position.set(0, 0.25, 1.85);
-    this.head.add(hull, barrelL, barrelR, eye);
+    const base = combatPropPart(g, 'turret_base');
+    const headModel = combatPropPart(g, 'turret_head');
+    grp.add(base.root);
+    this.head.position.y = 2.85;
+    this.head.add(headModel.root);
     grp.add(this.head);
-    this.mats = [baseMat, armorMat];
+    this.mats = [...base.mats, ...headModel.mats];
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
     grp.position.copy(this.pos);
     this.root = grp;
     g.scene.add(this.root);
   }
-  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 3.4); }
-  critY() { return this.pos.y + 3.8; }
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 3.6); }
+  critY() { return this.pos.y + 4.3; }
   update(dt: number) {
     this.tickFlash(dt);
     if (!this.alive) return;
@@ -186,7 +170,7 @@ export class LaserTurret extends Enemy {
     this.damageFx(dt, this.center(new THREE.Vector3()));
     this.fireT -= dt;
     if (this.fireT <= 0 && this.player.alive && dist < 210) {
-      const from = this.center(new THREE.Vector3()).add(new THREE.Vector3(Math.sin(this.yaw) * 3.8, 0.4, Math.cos(this.yaw) * 3.8));
+      const from = this.center(new THREE.Vector3()).add(new THREE.Vector3(Math.sin(this.yaw) * 4.8, 0.25, Math.cos(this.yaw) * 4.8));
       const aim = this.player.center(new THREE.Vector3());
       if (this.canSee(from, aim)) {
         this.fireT = rnd(2.0, 3.2);
@@ -196,7 +180,7 @@ export class LaserTurret extends Enemy {
           this.proj.bolt(from, dir.clone().multiplyScalar(115), 10, 'enemy', 0xff3a22, 0.8);
           this.g.audio.play('enemy_shot', { pos: from, volume: 0.45, range: 150 });
         }, i * 115);
-        this.g.fx.muzzle(from, dir, 0.9, 0xff4828);
+        this.g.fx.muzzle(from, dir, 0.95, 0xff4828);
       } else {
         this.fireT = 0.8;
       }
@@ -206,51 +190,31 @@ export class LaserTurret extends Enemy {
     const c = this.center(new THREE.Vector3());
     this.g.fx.explosion(c, 1.15);
     this.g.audio.play('explosion', { pos: c, volume: 1.0, range: 220 });
-    this.g.fx.addFire(this.pos.clone().setY(this.pos.y + 1.2), 0.75, 40);
+    this.g.fx.addFire(this.pos.clone().setY(this.pos.y + 1.8), 0.75, 40);
     for (const m of this.mats) m.color.multiplyScalar(0.18);
-    this.head.rotation.x = 0.55;
+    this.head.rotation.x = 0.42;
+    this.head.rotation.z = 0.22;
   }
 }
 
-/** Destructible Dominion Relay Beacon (Sector 2 objective structure with spinning energy rings). */
+/** Armored Dominion C3 Relay Beacon (Blender hard-surface relay_beacon with glowing crimson core strips). */
 export class RelayBeacon extends Enemy {
   readonly label = 'DOMINION RELAY';
   radius = 4.8;
-  private ring1: THREE.Mesh;
-  private ring2: THREE.Mesh;
-  private core: THREE.Mesh;
-  private t = Math.random() * 6;
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
     super(g, proj, player, 620, 750);
-    const grp = new THREE.Group();
-    const steel = new THREE.MeshStandardMaterial({ color: 0x343236, roughness: 0.7, metalness: 0.65 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.4, 3.5, 8), steel);
-    base.position.y = 1.75; base.castShadow = true; base.receiveShadow = true;
-    const pylon = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.8, 16, 6), steel);
-    pylon.position.y = 9.5; pylon.castShadow = true;
-    const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2c1a).multiplyScalar(3.4), toneMapped: false });
-    this.core = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 11, 10), coreMat);
-    this.core.position.y = 11;
-    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff5a30).multiplyScalar(2.2), toneMapped: false });
-    this.ring1 = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.22, 8, 24), ringMat);
-    this.ring1.position.y = 11.5;
-    this.ring2 = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.18, 8, 20), ringMat);
-    this.ring2.position.y = 14.2;
-    grp.add(base, pylon, this.core, this.ring1, this.ring2);
-    this.mats = [steel];
+    const { root, mats } = combatPropPart(g, 'relay_beacon');
+    this.mats = mats;
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
-    grp.position.copy(this.pos);
-    this.root = grp;
+    root.position.copy(this.pos);
+    this.root = root;
     g.scene.add(this.root);
   }
-  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 9.5); }
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 9.2); }
   critY() { return this.pos.y + 10.5; }
   update(dt: number) {
     this.tickFlash(dt);
     if (!this.alive) return;
-    this.t += dt;
-    this.ring1.rotation.set(Math.sin(this.t * 1.4) * 0.4, this.t * 2.1, 0.3);
-    this.ring2.rotation.set(0.5, -this.t * 2.8, Math.cos(this.t * 1.7) * 0.4);
     this.damageFx(dt, this.center(new THREE.Vector3()));
   }
   protected die() {
@@ -263,7 +227,10 @@ export class RelayBeacon extends Enemy {
       this.g.fx.addFire(this.pos.clone().setY(this.pos.y + 1.5), 1.2, 90);
       this.g.fx.addSmokeColumn(this.pos.clone(), 0.9, 90);
     }, 350);
-    this.core.visible = false; this.ring1.visible = false; this.ring2.visible = false;
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && /glow/.test((m.material as THREE.MeshStandardMaterial).name)) m.visible = false;
+    });
     for (const m of this.mats) m.color.multiplyScalar(0.2);
   }
 }
@@ -468,10 +435,7 @@ export class WalkerMech extends Enemy {
     const height = tier === 'boss' ? 18 : tier === 'ironclad' ? 14.5 : 10;
     const tint = tier === 'ironclad' ? 0xc09888 : undefined;
     const visor = tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
-    this.body = new MechBody(asset, height, {
-      tint, visorColor: visor,
-      assets: g.assets, armorPool: g.armorPool, faction: tier === 'ironclad' ? 'ironclad' : 'dominion', maxHp: hp,
-    });
+    this.body = new MechBody(asset, height, { tint, visorColor: visor });
     this.radius = tier === 'boss' ? 6.5 : tier === 'ironclad' ? 5.2 : 3.8;
     this.root = this.body.root;
     this.walk = tier === 'boss' ? 5.2 : tier === 'ironclad' ? 5.8 : 7.5;
@@ -479,13 +443,11 @@ export class WalkerMech extends Enemy {
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
     this.yaw = Math.atan2(player.pos.x - at.x, player.pos.z - at.z);
     g.scene.add(this.root);
-    this.body.onFootstep = (p, leg) => {
+    this.body.onFootstep = (p) => {
       const heavy = tier !== 'scout';
       this.g.audio.play('step', { pos: p, volume: heavy ? 1.3 : 0.7, rate: heavy ? 0.7 : 1.1, range: heavy ? 160 : 80 });
       const d = p.distanceTo(this.player.pos);
       if (heavy) { this.g.fx.shake = Math.min(1, this.g.fx.shake + Math.max(0, 0.38 - d / 250)); this.g.audio.stepThump(); }
-      const isDamaged = (leg === 0 && this.body.rig.damagedLeg === 'L') || (leg === 1 && this.body.rig.damagedLeg === 'R');
-      if (isDamaged) this.g.fx.electricArc(p.clone().setY(p.y + 1.8), 8);
       for (let i = 0; i < 4; i++) this.g.fx.dust.spawn({ pos: p.clone().setY(heightAt(p.x, p.z) + 0.3), vel: new THREE.Vector3(rnd(-4, 4), 0.8, rnd(-4, 4)), life: 1.5, size: heavy ? 3 : 1.6, sizeEnd: heavy ? 9 : 4.5, color: 0x7a6852, alpha: 0.5, alphaEnd: 0, drag: 2.5, fadeIn: 0.05 });
     };
     this.sync();
@@ -495,15 +457,8 @@ export class WalkerMech extends Enemy {
   critY() { return this.pos.y + this.body.height * 0.74; }
   override damage(amount: number, at: THREE.Vector3) {
     if (!this.alive) return;
-    const res = this.body.recordImpact(at, amount, Math.max(0, this.hp - amount) / this.maxHp, this.g.fx, this.g.audio);
-    if (res.broken) {
-      this.g.stats.score += this.tier === 'scout' ? 150 : 350;
-      if (this.tier !== 'scout') {
-        this.g.hud.warn(`${this.label} ${res.broken.label} SHATTERED!`, 2.0);
-        this.g.hitstop = 0.04;
-      }
-    }
-    super.damage(res.exposed ? amount * 1.4 : amount, at);
+    this.body.recordImpact(at, Math.max(0, this.hp - amount) / this.maxHp, this.g.fx);
+    super.damage(amount, at);
   }
   private sync() { this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; }
 
@@ -540,7 +495,7 @@ export class WalkerMech extends Enemy {
     this.body.setMotion(this.vel, true);
     const pCenter = this.player.center(new THREE.Vector3());
     this.body.rig.aimPitch = Math.atan2(pCenter.y - (this.pos.y + this.body.height * 0.72), Math.max(10, dist));
-    this.body.update(dt, this.g.fx);
+    this.body.update(dt);
     if (!this.player.alive) return;
 
     this.damageFx(dt, this.center(new THREE.Vector3()).setY(this.pos.y + this.body.height * 0.75));

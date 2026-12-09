@@ -75,7 +75,7 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
         sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.2, 0.15, 0.1), vMDust * 0.7);');
       }
       if (scorch) {
-        // Real-time localized battle damage: charred carbon craters + cooling molten orange-red blast rims!
+        // Subtle, tight, realistic localized bullet/laser scorch craters + faint cooling ember edge
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vLocalHit;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n vLocalHit = position;');
@@ -88,16 +88,16 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
               float hw = uHits[hi].w;
               if (hw > 0.001) {
                 float hd = length(vLocalHit - uHits[hi].xyz);
-                float burn = 1.0 - smoothstep(0.08, 0.34, hd);
+                float burn = 1.0 - smoothstep(0.03, 0.11, hd);
                 scorchMask = max(scorchMask, burn);
-                float heat = clamp(hw - 0.15, 0.0, 1.0);
-                float ring = (1.0 - smoothstep(0.04, 0.22, hd)) * heat;
+                float heat = clamp(hw - 0.18, 0.0, 1.0);
+                float ring = (1.0 - smoothstep(0.015, 0.075, hd)) * heat;
                 moltenGlow = max(moltenGlow, ring);
               }
             }
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.055, 0.05), clamp(scorchMask * 0.88 + uWear * 0.28, 0.0, 0.9));`)
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.075, 0.07), clamp(scorchMask * 0.65 + uWear * 0.18, 0.0, 0.72));`)
           .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-            totalEmissiveRadiance += vec3(3.2, 0.95, 0.18) * moltenGlow * 1.4;`);
+            totalEmissiveRadiance += vec3(2.4, 0.68, 0.14) * moltenGlow * 0.85;`);
       }
     }
   };
@@ -300,16 +300,6 @@ export class Level {
       }
     }
     this.batches.clear();
-  }
-
-  /** Overhead highway sign gantry: mechs walk cleanly under the 15.8m truss, twin pillars collide. */
-  private addGantry(x: number, z: number, yaw = 0) {
-    this.place('gantry_sign', x, z, yaw, 1, false);
-    const gh = heightAt(x, z);
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (const side of [-14, 14]) {
-      this.colliders.push({ x: x + side * c, z: z - side * s, hx: 1.4, hz: 1.8, c, s, top: gh + 16, base: gh - 2 });
-    }
   }
 
   /** Overhead sagging catenary power cables slung between highway transmission pylons. */
@@ -540,49 +530,23 @@ export class Level {
       ['lm_tank', 92, -98, 0], ['lm_tank_broken', 142, -46, 2], ['lm_tank', 96, -44, 1.2], ['lm_piperack', 98, -72, 1.25],
     ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
 
-    // === STUDIO WORLD OVERHAUL: Highway Gantries, Canyon Cliffs, Power Pylons, Giant Cranes, Hedgehogs & Banners ===
-    this.addGantry(0, 248, 0);
-    this.addGantry(2, 68, -0.06);
-    this.place('crane_wreck', -76, -12, 0.8, 1, true);
-    this.place('crane_wreck', 148, 76, -2.1, 1, true);
-    this.place('crane_wreck', -42, -268, 1.3, 1, false);
-
-    // Anti-mech steel hedgehog barricades lining key combat checkpoints
-    for (const [bx, bz, byaw] of [
-      [-12, 232, 0.4], [12, 228, 1.1], [-15, 162, 0.2], [15, 158, 0.9],
-      [-10, 108, 0.6], [14, 104, 1.4], [68, 86, 0.3], [72, 92, 1.0],
-      [98, 46, 0.7], [-18, 22, 0.5], [22, -32, 1.2], [-12, -124, 0.4],
-      [34, -126, 0.8], [-2, -178, 0.5], [44, -176, 1.1],
-    ]) this.place('barricade_hedge', bx, bz, byaw, 1, false);
-
-    // High-voltage transmission pylons + overhead sagging catenary cables
+    // Clean flank transmission pylons + overhead power cables + subtle wind-torn banners (no cluttered road X-bars or artificial cliff stumps)
     const pylons: [number, number][] = [
-      [-64, 275], [-74, 165], [-78, 55], [76, 185], [164, 105], [162, -15],
+      [-74, 265], [-82, 155], [-86, 45], [82, 180], [166, 102], [164, -18],
     ];
     for (const [px, pz] of pylons) this.place('pylon_tower', px, pz, 0.15, 1, true);
     this.addPowerCables([
-      [new THREE.Vector3(-64, 0, 275), new THREE.Vector3(-74, 0, 165)],
-      [new THREE.Vector3(-74, 0, 165), new THREE.Vector3(-78, 0, 55)],
-      [new THREE.Vector3(76, 0, 185), new THREE.Vector3(164, 0, 105)],
-      [new THREE.Vector3(164, 0, 105), new THREE.Vector3(162, -15)],
+      [new THREE.Vector3(-74, 0, 265), new THREE.Vector3(-82, 0, 155)],
+      [new THREE.Vector3(-82, 0, 155), new THREE.Vector3(-86, 0, 45)],
+      [new THREE.Vector3(82, 0, 180), new THREE.Vector3(166, 0, 102)],
+      [new THREE.Vector3(166, 0, 102), new THREE.Vector3(164, 0, -18)],
     ]);
 
-    // Wind-torn faction banners (Compact amber on Highway 9; Dominion crimson around Rail Yard & Comms Plaza)
-    this.addWindBanner(-15, 242, 15, 0.3, 0x565a3c, 0xd89628);
-    this.addWindBanner(15, 242, 15, -0.3, 0x565a3c, 0xd89628);
-    this.addWindBanner(84, 96, 16, 0.6, 0x6e1814, 0x1c181a);
-    this.addWindBanner(130, 58, 16, -0.8, 0x6e1814, 0x1c181a);
-    this.addWindBanner(-2, -168, 17, 0.2, 0x7a1612, 0xe09a24);
-    this.addWindBanner(46, -168, 17, -0.2, 0x7a1612, 0xe09a24);
-
-    // 34 Jagged 3D Desert Canyon Cliffs ringing the valley perimeter so hills read as dramatic rock mesas!
-    for (let i = 0; i < 34; i++) {
-      const a = (i / 34) * Math.PI * 2 + (R() - 0.5) * 0.08;
-      const d = 355 + R() * 85;
-      const kind: PropName = i % 2 === 0 ? 'cliff_mesa_a' : 'cliff_mesa_b';
-      const sc = 1.05 + R() * 0.85;
-      this.place(kind, Math.cos(a) * d, Math.sin(a) * d, R() * Math.PI * 2, sc, false, 0x7a6856, 4.0, false);
-    }
+    // Subtle faction banners on flank poles
+    this.addWindBanner(-18, 224, 15, 0.3, 0x52563c, 0xc88a28);
+    this.addWindBanner(18, 224, 15, -0.3, 0x52563c, 0xc88a28);
+    this.addWindBanner(84, 96, 16, 0.6, 0x621814, 0x1c181a);
+    this.addWindBanner(130, 58, 16, -0.8, 0x621814, 0x1c181a);
 
     // Distant architectural skyline ring: shadowless ruined towers & spires deeply anchored on the outer ridge
     const skylineKinds: PropName[] = ['bld_tower_c', 'bld_block_c', 'bld_block_a', 'lm_spire'];
