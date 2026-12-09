@@ -3,7 +3,7 @@ import { Renderer, type Quality } from './core/renderer';
 import { Input } from './core/input';
 import { Audio } from './core/audio';
 import { Assets } from './core/assets';
-import { patchFog, createSky, createLights } from './world/atmosphere';
+import { patchFog, createSky, createLights, createSunShafts } from './world/atmosphere';
 import { createTerrain, heightAt } from './world/terrain';
 import { Level } from './world/level';
 import { createScatter } from './world/scatter';
@@ -13,6 +13,7 @@ import { Projectiles } from './game/projectiles';
 import { Player } from './game/player';
 import { Mission } from './game/mission';
 import { Cockpit3D } from './game/cockpit';
+import { DetachedArmorPool } from './game/armor';
 import { defaultMods, freshStats, type Game, type GameMode } from './game/context';
 import type { FieldUpgrade } from './game/upgrades';
 import { WORLD } from './config';
@@ -90,6 +91,9 @@ async function boot() {
   if (dbg.has('noshadow')) lights.sun.castShadow = false;
   scene.add(createTerrain(assets));
   const fx = new Effects(scene);
+  const armorPool = new DetachedArmorPool(scene);
+  const sunShafts = createSunShafts();
+  scene.add(sunShafts.group);
   const level = new Level(assets, fx);
   level.build();
   scene.add(level.group);
@@ -100,7 +104,7 @@ async function boot() {
   fx.addEmbers(embers.pos);
 
   const g: Game = {
-    scene, fx, audio, level, assets, input, renderer, hud,
+    scene, fx, audio, level, assets, input, renderer, hud, armorPool,
     targets: [], timeScale: 1, hitstop: 0, mode: 'campaign',
     mods: defaultMods(), stats: freshStats(),
   };
@@ -409,7 +413,9 @@ async function boot() {
     fx.ambient(dt, player.pos);
     const nowSec = performance.now() / 1000;
     scatter.update(nowSec);
+    sunShafts.update(nowSec);
     level.update(nowSec, playing ? hud.getWaypoint() : null, renderer.camera.position);
+    armorPool.update(dt, fx);
     fx.update(dt, renderer.camera.position);
     lights.follow(player.pos);
     audio.setListener(renderer.camera.position);

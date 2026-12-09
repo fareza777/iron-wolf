@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 export const MODEL_NAMES = [
   'player_mech', 'boss_mech', 'scout_mech', 'hover_tank', 'drone', 'wrecked_car', 'container',
   'mech_wreck', 'tank_wreck', 'highway_ruin', 'jersey_barrier', 'sandbags', 'debris', 'buildings', 'cockpit',
+  'world_kit', 'armor_kit',
 ] as const;
 export type ModelName = (typeof MODEL_NAMES)[number];
 

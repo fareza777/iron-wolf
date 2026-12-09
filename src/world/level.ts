@@ -11,10 +11,19 @@ export interface Collider { x: number; z: number; hx: number; hz: number; c: num
  * Tripo leaves texels it never saw (roofs, undersides) flat white with black seams; paint them as grimy metal/concrete.
  * With `dust`, instanced props get a dusty tint near their ground line (per-instance `instBase` terrain height).
  */
-export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' | 'city' = 'prop', dust = false, mechDust?: [number, number]) {
+export interface MechScorchUniforms {
+  uHits: { value: THREE.Vector4[] };
+  uWear: { value: number };
+}
+
+export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop' | 'mech' | 'city' = 'prop', dust = false, mechDust?: [number, number], scorch?: MechScorchUniforms) {
   if (mode === 'city') mat.aoMapIntensity = 0.6;
-  mat.customProgramCacheKey = () => 'tripo-' + mode + (dust ? '-dust' : '') + (mechDust ? '-md' + mechDust.join(',') : '');
+  mat.customProgramCacheKey = () => 'tripo-' + mode + (dust ? '-dust' : '') + (mechDust ? '-md' + mechDust.join(',') : '') + (scorch ? '-scorch' : '');
   mat.onBeforeCompile = (sh) => {
+    if (scorch) {
+      sh.uniforms.uHits = scorch.uHits;
+      sh.uniforms.uWear = scorch.uWear;
+    }
     if (dust) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute float instBase;\nvarying float vDHeight;')
@@ -65,20 +74,49 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
           .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 1.0, vMDust * 0.8);');
         sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.2, 0.15, 0.1), vMDust * 0.7);');
       }
+      if (scorch) {
+        // Real-time localized battle damage: charred carbon craters + cooling molten orange-red blast rims!
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vLocalHit;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\n vLocalHit = position;');
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nuniform vec4 uHits[4];\nuniform float uWear;\nvarying vec3 vLocalHit;')
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float scorchMask = 0.0;
+            float moltenGlow = 0.0;
+            for (int hi = 0; hi < 4; hi++) {
+              float hw = uHits[hi].w;
+              if (hw > 0.001) {
+                float hd = length(vLocalHit - uHits[hi].xyz);
+                float burn = 1.0 - smoothstep(0.08, 0.34, hd);
+                scorchMask = max(scorchMask, burn);
+                float heat = clamp(hw - 0.15, 0.0, 1.0);
+                float ring = (1.0 - smoothstep(0.04, 0.22, hd)) * heat;
+                moltenGlow = max(moltenGlow, ring);
+              }
+            }
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.055, 0.05), clamp(scorchMask * 0.88 + uWear * 0.28, 0.0, 0.9));`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            totalEmissiveRadiance += vec3(3.2, 0.95, 0.18) * moltenGlow * 1.4;`);
+      }
     }
   };
 }
 
-/** Procedural Blender city kit (models/buildings.glb, tools/blender/gen_buildings.py): real metres, origin at ground centre. */
+/** Procedural Blender city kit (models/buildings.glb) + studio canyon/street kit (models/world_kit.glb). */
 export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c', 'bld_block_c', 'bld_shops'] as const;
 export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass', 'lm_hall'] as const;
-export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number];
+export const WORLD_KIT = ['cliff_mesa_a', 'cliff_mesa_b', 'pylon_tower', 'gantry_sign', 'crane_wreck', 'barricade_hedge'] as const;
+export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number] | (typeof WORLD_KIT)[number];
 export type PropName = ModelName | KitName;
-const isKit = (n: PropName): n is KitName => (KIT as readonly string[]).includes(n) || (LANDMARKS as readonly string[]).includes(n);
-/** Building footprints (x along the facade, z depth) without the rubble mounds baked into the kit meshes. */
+const isBuildingKit = (n: PropName) => (KIT as readonly string[]).includes(n) || (LANDMARKS as readonly string[]).includes(n);
+const isWorldKit = (n: PropName) => (WORLD_KIT as readonly string[]).includes(n);
+const isKit = (n: PropName): n is KitName => isBuildingKit(n) || isWorldKit(n);
+/** Building & world-kit footprints (x, z) in real metres. */
 const KIT_FOOT: Record<KitName, [number, number]> = {
   bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4], bld_block_c: [16.5, 16], bld_shops: [32, 10], lm_hall: [48, 26],
   lm_spire: [30, 30], lm_tank: [19, 19], lm_tank_broken: [19, 19], lm_piperack: [44, 5.2], lm_overpass: [120, 14],
+  cliff_mesa_a: [52, 34], cliff_mesa_b: [42, 38], pylon_tower: [10, 10], gantry_sign: [28, 3], crane_wreck: [14, 24], barricade_hedge: [3.2, 3.2],
 };
 
 const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?: number; shadow?: boolean }>> = {
@@ -100,6 +138,12 @@ const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?:
   lm_tank_broken: { size: 1, sink: 0.3, shadow: true },
   lm_piperack: { size: 1, sink: 0.2, shadow: true },
   lm_overpass: { size: 1, sink: 0.2, shadow: true },
+  cliff_mesa_a: { size: 1, sink: 8.0, shadow: false },
+  cliff_mesa_b: { size: 1, sink: 10.0, shadow: false },
+  pylon_tower: { size: 1, sink: 0.6, shadow: true },
+  gantry_sign: { size: 1, sink: 0.3, shadow: true },
+  crane_wreck: { size: 1, sink: 0.4, shadow: true },
+  barricade_hedge: { size: 1, sink: 0.15, shadow: false },
 };
 
 const PALETTES: Partial<Record<PropName, number[]>> = {
@@ -127,6 +171,7 @@ export class Level {
   private grid = new Map<number, Collider[]>();
   private static readonly CELL = 24;
   private beacons: THREE.MeshBasicMaterial[] = [];
+  private bannerMats: THREE.ShaderMaterial[] = [];
   private waypointMesh?: THREE.Group;
   private objective?: ReturnType<typeof createObjectiveMarker>;
   private batches = new Map<PropName, Placement[]>();
@@ -157,7 +202,11 @@ export class Level {
   private getMeta(name: PropName) {
     let m = this.meta.get(name);
     if (m) return m;
-    const root = isKit(name) ? this.assets.get('buildings')?.scene.getObjectByName(name) : this.assets.get(name)?.scene;
+    const root = isBuildingKit(name)
+      ? this.assets.get('buildings')?.scene.getObjectByName(name)
+      : isWorldKit(name)
+        ? this.assets.get('world_kit')?.scene.getObjectByName(name)
+        : this.assets.get(name as ModelName)?.scene;
     if (!root) return undefined;
     root.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
@@ -253,6 +302,92 @@ export class Level {
     this.batches.clear();
   }
 
+  /** Overhead highway sign gantry: mechs walk cleanly under the 15.8m truss, twin pillars collide. */
+  private addGantry(x: number, z: number, yaw = 0) {
+    this.place('gantry_sign', x, z, yaw, 1, false);
+    const gh = heightAt(x, z);
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const side of [-14, 14]) {
+      this.colliders.push({ x: x + side * c, z: z - side * s, hx: 1.4, hz: 1.8, c, s, top: gh + 16, base: gh - 2 });
+    }
+  }
+
+  /** Overhead sagging catenary power cables slung between highway transmission pylons. */
+  private addPowerCables(pairs: [THREE.Vector3, THREE.Vector3][]) {
+    const pos: number[] = [];
+    const segs = 14;
+    for (const [a, b] of pairs) {
+      for (const hOff of [25.5, 33.0]) {
+        for (const lat of [-5.2, 5.2]) {
+          const perp = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x).normalize().multiplyScalar(lat);
+          const p0 = a.clone().add(perp); p0.y = heightAt(p0.x, p0.z) + hOff;
+          const p1 = b.clone().add(perp); p1.y = heightAt(p1.x, p1.z) + hOff;
+          const sag = Math.min(9, p0.distanceTo(p1) * 0.065);
+          for (let i = 0; i < segs; i++) {
+            const t0 = i / segs, t1 = (i + 1) / segs;
+            const q0 = p0.clone().lerp(p1, t0); q0.y -= Math.sin(t0 * Math.PI) * sag;
+            const q1 = p0.clone().lerp(p1, t1); q1.y -= Math.sin(t1 * Math.PI) * sag;
+            pos.push(q0.x, q0.y, q0.z, q1.x, q1.y, q1.z);
+          }
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x1a1918, transparent: true, opacity: 0.72 }));
+    this.group.add(lines);
+  }
+
+  /** Wind-torn faction banners (Compact amber / Dominion crimson) animated in GPU vertex shader. */
+  private addWindBanner(x: number, z: number, height: number, yaw: number, colorHex: number, stripeHex: number) {
+    const y = heightAt(x, z);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b3835, roughness: 0.7, metalness: 0.65 });
+    const grp = new THREE.Group();
+    grp.position.set(x, y, z); grp.rotation.y = yaw;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, height, 6), poleMat);
+    pole.position.y = height * 0.5;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 3.6), poleMat);
+    arm.position.set(0, height - 0.3, 1.7);
+    grp.add(pole, arm);
+
+    const clothGeo = new THREE.PlaneGeometry(3.2, 6.2, 8, 12);
+    clothGeo.translate(0, -3.1, 0);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      uniforms: { uTime: { value: 0 }, uSeed: { value: x * 0.13 + z * 0.07 }, uCol: { value: new THREE.Color(colorHex) }, uStripe: { value: new THREE.Color(stripeHex) } },
+      vertexShader: /* glsl */ `
+        uniform float uTime; uniform float uSeed;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float hang = 1.0 - uv.y;
+          float wave = sin(uTime * 5.2 + hang * 6.0 + uSeed) * 0.55 * hang + sin(uTime * 11.0 + uv.x * 5.0 + uSeed) * 0.16 * hang;
+          p.z += wave;
+          p.x += sin(uTime * 3.8 + hang * 4.0 + uSeed) * 0.25 * hang;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uCol; uniform vec3 uStripe;
+        varying vec2 vUv;
+        void main() {
+          // Tattered bottom edge cutout
+          float tear = 0.08 + 0.12 * sin(vUv.x * 23.0) * sin(vUv.x * 7.0);
+          if (vUv.y < tear) discard;
+          float stripe = step(0.42, vUv.x) * step(vUv.x, 0.58) + step(0.76, vUv.y) * step(vUv.y, 0.84);
+          vec3 c = mix(uCol, uStripe, clamp(stripe, 0.0, 1.0));
+          // Weathered soot toward the bottom
+          c *= mix(0.42, 0.95, vUv.y);
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    const cloth = new THREE.Mesh(clothGeo, mat);
+    cloth.position.set(0, height - 0.35, 1.75);
+    cloth.rotation.y = Math.PI * 0.5;
+    grp.add(cloth);
+    this.bannerMats.push(mat);
+    this.group.add(grp);
+  }
   /** Elevated highway across the avenue (story "overpass"): mechs walk under the deck, pillars and abutment collide. */
   private addOverpass(x: number, z: number) {
     this.place('lm_overpass', x, z, 0, 1, false);
@@ -405,6 +540,50 @@ export class Level {
       ['lm_tank', 92, -98, 0], ['lm_tank_broken', 142, -46, 2], ['lm_tank', 96, -44, 1.2], ['lm_piperack', 98, -72, 1.25],
     ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
 
+    // === STUDIO WORLD OVERHAUL: Highway Gantries, Canyon Cliffs, Power Pylons, Giant Cranes, Hedgehogs & Banners ===
+    this.addGantry(0, 248, 0);
+    this.addGantry(2, 68, -0.06);
+    this.place('crane_wreck', -76, -12, 0.8, 1, true);
+    this.place('crane_wreck', 148, 76, -2.1, 1, true);
+    this.place('crane_wreck', -42, -268, 1.3, 1, false);
+
+    // Anti-mech steel hedgehog barricades lining key combat checkpoints
+    for (const [bx, bz, byaw] of [
+      [-12, 232, 0.4], [12, 228, 1.1], [-15, 162, 0.2], [15, 158, 0.9],
+      [-10, 108, 0.6], [14, 104, 1.4], [68, 86, 0.3], [72, 92, 1.0],
+      [98, 46, 0.7], [-18, 22, 0.5], [22, -32, 1.2], [-12, -124, 0.4],
+      [34, -126, 0.8], [-2, -178, 0.5], [44, -176, 1.1],
+    ]) this.place('barricade_hedge', bx, bz, byaw, 1, false);
+
+    // High-voltage transmission pylons + overhead sagging catenary cables
+    const pylons: [number, number][] = [
+      [-64, 275], [-74, 165], [-78, 55], [76, 185], [164, 105], [162, -15],
+    ];
+    for (const [px, pz] of pylons) this.place('pylon_tower', px, pz, 0.15, 1, true);
+    this.addPowerCables([
+      [new THREE.Vector3(-64, 0, 275), new THREE.Vector3(-74, 0, 165)],
+      [new THREE.Vector3(-74, 0, 165), new THREE.Vector3(-78, 0, 55)],
+      [new THREE.Vector3(76, 0, 185), new THREE.Vector3(164, 0, 105)],
+      [new THREE.Vector3(164, 0, 105), new THREE.Vector3(162, -15)],
+    ]);
+
+    // Wind-torn faction banners (Compact amber on Highway 9; Dominion crimson around Rail Yard & Comms Plaza)
+    this.addWindBanner(-15, 242, 15, 0.3, 0x565a3c, 0xd89628);
+    this.addWindBanner(15, 242, 15, -0.3, 0x565a3c, 0xd89628);
+    this.addWindBanner(84, 96, 16, 0.6, 0x6e1814, 0x1c181a);
+    this.addWindBanner(130, 58, 16, -0.8, 0x6e1814, 0x1c181a);
+    this.addWindBanner(-2, -168, 17, 0.2, 0x7a1612, 0xe09a24);
+    this.addWindBanner(46, -168, 17, -0.2, 0x7a1612, 0xe09a24);
+
+    // 34 Jagged 3D Desert Canyon Cliffs ringing the valley perimeter so hills read as dramatic rock mesas!
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 + (R() - 0.5) * 0.08;
+      const d = 355 + R() * 85;
+      const kind: PropName = i % 2 === 0 ? 'cliff_mesa_a' : 'cliff_mesa_b';
+      const sc = 1.05 + R() * 0.85;
+      this.place(kind, Math.cos(a) * d, Math.sin(a) * d, R() * Math.PI * 2, sc, false, 0x7a6856, 4.0, false);
+    }
+
     // Distant architectural skyline ring: shadowless ruined towers & spires deeply anchored on the outer ridge
     const skylineKinds: PropName[] = ['bld_tower_c', 'bld_block_c', 'bld_block_a', 'lm_spire'];
     for (let i = 0; i < 20; i++) {
@@ -437,9 +616,10 @@ export class Level {
   }
 
   update(t: number, waypoint: THREE.Vector3 | null, camPos?: THREE.Vector3) {
-    // Blink aviation beacons on comms towers
+    // Blink aviation beacons on comms towers & animate wind-torn banners
     const pulse = Math.sin(t * 3.2) > 0.35 ? 3.8 : 0.35;
     for (const m of this.beacons) m.color.setRGB(1.0 * pulse, 0.15 * pulse, 0.08 * pulse);
+    for (const bm of this.bannerMats) bm.uniforms.uTime.value = t;
     if (this.waypointMesh) {
       this.waypointMesh.visible = !!waypoint;
       if (waypoint) {

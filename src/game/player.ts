@@ -59,11 +59,14 @@ export class Player implements Damageable {
   get isGrounded() { return this.grounded; }
 
   constructor(private g: Game, private proj: Projectiles) {
-    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height, { friendly: true, visorColor: 0x6ee8ff });
+    this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height, {
+      friendly: true, visorColor: 0x6ee8ff,
+      assets: g.assets, armorPool: g.armorPool, faction: 'compact', maxHp: PLAYER.armor,
+    });
     g.scene.add(this.body.root);
     this.rig = new CameraRig(g.renderer.camera);
     this.rig.blocked = (p) => g.level.inside(p);
-    this.body.onFootstep = (p) => this.footstep(p);
+    this.body.onFootstep = (p, leg) => this.footstep(p, leg);
   }
 
   spawn(x: number, z: number, yaw: number) {
@@ -74,12 +77,13 @@ export class Player implements Damageable {
     this.alive = true; this.invulnerable = false; this.shutdown = 0; this.dashCd = 0; this.dashT = 0; this.ventCd = 0;
     this.missileCd = 0; this.laserCd = 0; this.laserT = 0; this.overdriveT = 0;
     this.body.endOneShot(0);
+    this.body.restoreArmor();
     this.syncBody();
     this.body.placeFeet();
     this.rig.snap(this.pos, this.body.height);
   }
 
-  /** Clean Emergency Revive: stands the mech back up from death anim, restores full armor + Overdrive + 3.5s shield + EMP blast. */
+  /** Clean Emergency Revive: stands the mech back up from death anim, restores full armor + plates + Overdrive + 3.5s shield + EMP blast. */
   revive() {
     this.alive = true;
     this.controllable = true;
@@ -91,6 +95,7 @@ export class Player implements Damageable {
     this.dashCd = 0; this.dashT = 0; this.ventCd = 0;
     this.missileCd = 0; this.laserCd = 0; this.laserT = 0;
     this.body.endOneShot(0);
+    this.body.restoreArmor();
     this.syncBody();
     this.body.placeFeet();
     this.rig.cinematic = null;
@@ -122,6 +127,11 @@ export class Player implements Damageable {
     this.armor -= finalAmt;
     this.g.stats.damageTaken += finalAmt;
     this.body.flash(Math.min(0.6, finalAmt / 60));
+    const armRes = this.body.recordImpact(at, finalAmt, Math.max(0, this.armor) / this.maxArmor, this.g.fx, this.g.audio);
+    if (armRes.broken) {
+      this.g.hud.warn(`WARNING: ${armRes.broken.label} SHATTERED!`, 2.0);
+      this.g.fx.shake = Math.min(1.0, this.g.fx.shake + 0.4);
+    }
     this.g.fx.shake = Math.min(1.0, this.g.fx.shake + finalAmt / 140);
     this.g.renderer.pulseChroma(finalAmt / 90);
     this.g.audio.play('hit_metal', { pos: at, volume: 0.75, rate: 0.7, minGap: 0.05 });
@@ -164,10 +174,12 @@ export class Player implements Damageable {
     this.onDeath?.();
   }
 
-  private footstep(p: THREE.Vector3) {
+  private footstep(p: THREE.Vector3, leg = 0) {
     const camD = this.rig.cam.position.distanceTo(p);
     const run = THREE.MathUtils.clamp(Math.hypot(this.vel.x, this.vel.z) / PLAYER.runSpeed, 0, 1.2);
     const k = 0.7 + run * 0.6;
+    const isDamagedFoot = (leg === 0 && this.body.rig.damagedLeg === 'L') || (leg === 1 && this.body.rig.damagedLeg === 'R');
+    if (isDamagedFoot) this.g.fx.electricArc(p.clone().setY(p.y + 1.4), 6);
     this.g.audio.play('step', { pos: p, volume: 0.8 + run * 0.4, rate: 0.95 - run * 0.1, range: 70 });
     this.g.audio.play('servo', { pos: p, volume: 0.22 + run * 0.15, rate: 0.8 + Math.random() * 0.25, range: 40, minGap: 0.2 });
     this.g.fx.shake = Math.min(1, this.g.fx.shake + (this.rig.cockpit ? 0.2 : 0.1) * k * Math.max(0.2, 1 - camD / 80));
@@ -341,7 +353,7 @@ export class Player implements Damageable {
     this.body.setMotion(this.vel, this.grounded);
     this.body.setJetting(jetting || this.dashT > 0);
     this.body.setHeatGlow(this.heat);
-    this.body.update(dt);
+    this.body.update(dt, g.fx);
     this.engine?.set(0.14 + speed / PLAYER.runSpeed * 0.16, 0.85 + speed / PLAYER.runSpeed * 0.35);
 
     // --- pure manual aiming (100% faithful to crosshair, zero magnetic auto-aim pull!)

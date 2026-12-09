@@ -173,6 +173,18 @@ export class Effects {
     }
   }
 
+  /** Blue-white electrical short-circuit arc burst emitted from sheared-off armor joints & exposed endoskeletons. */
+  electricArc(pos: THREE.Vector3, count = 10) {
+    this.glow.spawn({ pos: pos.clone(), life: 0.08, size: 2.6, sizeEnd: 4.5, color: 0x7fe8ff, alpha: 2.0, alphaEnd: 0 });
+    for (let i = 0; i < count; i++) {
+      const d = rndDir();
+      this.sparks.spawn({
+        pos: pos.clone(), vel: d.multiplyScalar(rnd(10, 32)), life: rnd(0.14, 0.42), size: 0.16,
+        color: 0xd8f8ff, colorEnd: 0x2a88ff, alpha: 2.4, alphaEnd: 0, gravity: 24, stretch: 0.065, drag: 0.9,
+      });
+    }
+  }
+
   spawnDebris(pos: THREE.Vector3, s: number) {
     if (this.debris.length >= 180) this.debris.shift();
     const d = rndDir(); d.y = Math.abs(d.y) + 0.55;

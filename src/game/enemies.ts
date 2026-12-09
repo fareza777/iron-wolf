@@ -468,7 +468,10 @@ export class WalkerMech extends Enemy {
     const height = tier === 'boss' ? 18 : tier === 'ironclad' ? 14.5 : 10;
     const tint = tier === 'ironclad' ? 0xc09888 : undefined;
     const visor = tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
-    this.body = new MechBody(asset, height, { tint, visorColor: visor });
+    this.body = new MechBody(asset, height, {
+      tint, visorColor: visor,
+      assets: g.assets, armorPool: g.armorPool, faction: tier === 'ironclad' ? 'ironclad' : 'dominion', maxHp: hp,
+    });
     this.radius = tier === 'boss' ? 6.5 : tier === 'ironclad' ? 5.2 : 3.8;
     this.root = this.body.root;
     this.walk = tier === 'boss' ? 5.2 : tier === 'ironclad' ? 5.8 : 7.5;
@@ -476,11 +479,13 @@ export class WalkerMech extends Enemy {
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
     this.yaw = Math.atan2(player.pos.x - at.x, player.pos.z - at.z);
     g.scene.add(this.root);
-    this.body.onFootstep = (p) => {
+    this.body.onFootstep = (p, leg) => {
       const heavy = tier !== 'scout';
       this.g.audio.play('step', { pos: p, volume: heavy ? 1.3 : 0.7, rate: heavy ? 0.7 : 1.1, range: heavy ? 160 : 80 });
       const d = p.distanceTo(this.player.pos);
       if (heavy) { this.g.fx.shake = Math.min(1, this.g.fx.shake + Math.max(0, 0.38 - d / 250)); this.g.audio.stepThump(); }
+      const isDamaged = (leg === 0 && this.body.rig.damagedLeg === 'L') || (leg === 1 && this.body.rig.damagedLeg === 'R');
+      if (isDamaged) this.g.fx.electricArc(p.clone().setY(p.y + 1.8), 8);
       for (let i = 0; i < 4; i++) this.g.fx.dust.spawn({ pos: p.clone().setY(heightAt(p.x, p.z) + 0.3), vel: new THREE.Vector3(rnd(-4, 4), 0.8, rnd(-4, 4)), life: 1.5, size: heavy ? 3 : 1.6, sizeEnd: heavy ? 9 : 4.5, color: 0x7a6852, alpha: 0.5, alphaEnd: 0, drag: 2.5, fadeIn: 0.05 });
     };
     this.sync();
@@ -488,6 +493,18 @@ export class WalkerMech extends Enemy {
   }
   center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + this.body.height * 0.6); }
   critY() { return this.pos.y + this.body.height * 0.74; }
+  override damage(amount: number, at: THREE.Vector3) {
+    if (!this.alive) return;
+    const res = this.body.recordImpact(at, amount, Math.max(0, this.hp - amount) / this.maxHp, this.g.fx, this.g.audio);
+    if (res.broken) {
+      this.g.stats.score += this.tier === 'scout' ? 150 : 350;
+      if (this.tier !== 'scout') {
+        this.g.hud.warn(`${this.label} ${res.broken.label} SHATTERED!`, 2.0);
+        this.g.hitstop = 0.04;
+      }
+    }
+    super.damage(res.exposed ? amount * 1.4 : amount, at);
+  }
   private sync() { this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; }
 
   update(dt: number) {
@@ -505,7 +522,8 @@ export class WalkerMech extends Enemy {
       this.goal.set(pp.x + Math.sin(a) * d, 0, pp.z + Math.cos(a) * d);
     }
     const to = v1.subVectors(this.goal, this.pos).setY(0);
-    const speed = this.phase === 2 ? this.run * 0.82 : this.walk;
+    const limpMul = this.body.rig.damagedLeg ? 0.76 : 1.0;
+    const speed = (this.phase === 2 ? this.run * 0.82 : this.walk) * limpMul;
     const want = to.length() > 5 ? to.normalize().multiplyScalar(speed) : v1.set(0, 0, 0);
     this.vel.lerp(want, Math.min(1, dt * 1.2));
     this.pos.add(v1.copy(this.vel).multiplyScalar(dt));
@@ -522,7 +540,7 @@ export class WalkerMech extends Enemy {
     this.body.setMotion(this.vel, true);
     const pCenter = this.player.center(new THREE.Vector3());
     this.body.rig.aimPitch = Math.atan2(pCenter.y - (this.pos.y + this.body.height * 0.72), Math.max(10, dist));
-    this.body.update(dt);
+    this.body.update(dt, this.g.fx);
     if (!this.player.alive) return;
 
     this.damageFx(dt, this.center(new THREE.Vector3()).setY(this.pos.y + this.body.height * 0.75));

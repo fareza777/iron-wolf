@@ -95,9 +95,9 @@ export function createSky(tex: THREE.Texture) {
 }
 
 export function createLights(scene: THREE.Scene) {
-  const hemi = new THREE.HemisphereLight(0x7f9bc4, 0x2c2018, 0.42);
+  const hemi = new THREE.HemisphereLight(0x7f9bc4, 0x2c2018, 0.45);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffb06a, 5.6);
+  const sun = new THREE.DirectionalLight(0xffb06a, 5.8);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const s = 68;
@@ -111,4 +111,61 @@ export function createLights(scene: THREE.Scene) {
     sun.target.position.set(fx, 0, fz);
     sun.position.set(fx, 0, fz).addScaledVector(SUN_DIR, 260);
   } };
+}
+
+/** Volumetric golden-hour sun shafts (god-rays) streaming diagonally across the ruined avenues. Costs < 0.2ms GPU. */
+export function createSunShafts() {
+  const group = new THREE.Group();
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv; varying float vView;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 n = normalize(normalMatrix * normal);
+        vec3 v = normalize(-mv.xyz);
+        // Softly fade out when viewing the shaft plane edge-on so it never looks like a flat card
+        vView = smoothstep(0.08, 0.55, abs(dot(n, v)));
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv; varying float vView;
+      void main() {
+        float edge = sin(vUv.x * 3.14159265);
+        edge = pow(max(edge, 1e-4), 1.8);
+        float vertical = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+        float streaks = 0.65 + 0.35 * sin(vUv.x * 22.0 + uTime * 0.25) * sin(vUv.x * 9.0 - uTime * 0.15);
+        float motes = 0.85 + 0.15 * sin(vUv.y * 18.0 - uTime * 0.6 + vUv.x * 12.0);
+        float a = edge * vertical * streaks * motes * vView * 0.085;
+        vec3 col = mix(vec3(1.15, 0.72, 0.36), vec3(1.35, 0.95, 0.62), vUv.y);
+        gl_FragColor = vec4(clamp(col * a, vec3(0.0), vec3(1.2)), 1.0);
+      }`,
+  });
+
+  // Crossed translucent beam sheets tilted along SUN_DIR at key cinematic landmarks
+  const spots: [number, number, number, number][] = [
+    [-8, 225, 36, 95],   // Highway 9 Overpass gap
+    [16, 130, 42, 105],  // Outpost checkpoint
+    [102, 72, 46, 110],  // East Rail Yard
+    [-12, 10, 48, 115],  // Kessel Refinery spires
+    [22, -195, 56, 125], // Kessel Comms Plaza Boss Arena
+  ];
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const up = new THREE.Vector3(0, 1, 0);
+  const tiltQ = new THREE.Quaternion().setFromUnitVectors(up, SUN_DIR.clone().normalize());
+  for (const [x, z, w, h] of spots) {
+    for (const rotY of [0, Math.PI * 0.5]) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, h * 0.36, z);
+      m.scale.set(w, h, 1);
+      m.quaternion.copy(tiltQ).multiply(new THREE.Quaternion().setFromAxisAngle(up, rotY));
+      m.frustumCulled = false;
+      m.renderOrder = 4;
+      group.add(m);
+    }
+  }
+  return { group, update(t: number) { mat.uniforms.uTime.value = t; } };
 }

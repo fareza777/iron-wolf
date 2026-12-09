@@ -52,6 +52,8 @@ export class MechRig {
   aimPitch = 0;
   /** Horizontal angle from the torso's facing to the aim point (root space), used to swing the weapon arms. */
   aimYaw = 0;
+  /** When a leg's armor plate is shattered, triggers realistic procedural limping gait! */
+  damagedLeg: 'L' | 'R' | null = null;
   onStep?: (pos: THREE.Vector3, leg: number) => void;
 
   constructor(
@@ -168,11 +170,12 @@ export class MechRig {
         const s = Math.min(1, leg.swing);
         const e = s * s * (3 - 2 * s);
         leg.plant.lerpVectors(leg.from, leg.to, e);
-        leg.lift = Math.sin(Math.PI * s) * h * (0.055 + speedFrac * 0.04) * Math.min(1, leg.from.distanceTo(leg.to) / (h * 0.14) + 0.3);
+        const isHurt = this.damagedLeg === leg.side;
+        leg.lift = Math.sin(Math.PI * s) * h * (0.055 + speedFrac * 0.04) * (isHurt ? 0.55 : 1.0) * Math.min(1, leg.from.distanceTo(leg.to) / (h * 0.14) + 0.3);
         if (leg.swing >= 1) {
           leg.plant.copy(leg.to); leg.swing = -1; leg.planted = true; leg.lift = 0;
           this.onStep?.(leg.plant.clone(), leg.side === 'L' ? 0 : 1);
-          this.landSquash = Math.max(this.landSquash, 0.11 * (0.6 + speedFrac * 0.5));
+          this.landSquash = Math.max(this.landSquash, (isHurt ? 0.24 : 0.11) * (0.6 + speedFrac * 0.5));
         }
       }
     }
@@ -264,10 +267,12 @@ export class MechRig {
     const p2 = this.gaitPhase * Math.PI * 4;
     const strikeDip = (0.5 + 0.5 * Math.cos(p2)) * h * (0.009 + speedFrac * 0.007) * wb;
     const idleBob = Math.sin(this.idleT * 1.7) * h * 0.003 * (1 - wb);
+    const limpSign = this.damagedLeg === 'L' ? 1 : this.damagedLeg === 'R' ? -1 : 0;
+    const limpDip = limpSign !== 0 ? Math.max(0, Math.sin(this.gaitPhase * Math.PI * 2 * limpSign)) * h * 0.022 * wb : 0;
     const crouch = h * (0.014 + speedFrac * 0.012 + this.landSquash * 0.028);
-    this.tilt.position.y = this.baseY - crouch - strikeDip + idleBob + this.pelvisAdj;
-    const lateralSway = Math.sin(this.gaitPhase * Math.PI * 2) * (0.028 - speedFrac * 0.008) * wb;
-    const forwardLean = (0.025 + speedFrac * 0.075) * wb + ab * 0.09;
+    this.tilt.position.y = this.baseY - crouch - strikeDip - limpDip + idleBob + this.pelvisAdj;
+    const lateralSway = Math.sin(this.gaitPhase * Math.PI * 2) * (0.028 - speedFrac * 0.008) * wb + limpSign * (0.045 + 0.035 * wb);
+    const forwardLean = (0.025 + speedFrac * 0.075) * wb + ab * 0.09 + (limpSign !== 0 ? 0.04 : 0);
     this.tilt.rotation.set(forwardLean, 0, lateralSway);
     this.root.updateMatrixWorld(true);
 
