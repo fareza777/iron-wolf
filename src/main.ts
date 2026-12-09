@@ -182,7 +182,7 @@ async function boot() {
     if (ts) ts.textContent = `${hangar.scrap.toLocaleString()} SCRAP`;
     $('career-bar').innerHTML = c.totalKills > 0
       ? `<div>BEST SCORE<b>${c.bestScore.toLocaleString()}</b></div><div>RANK<b>${c.bestRank}</b></div>${c.bestTime > 0 ? `<div>BEST TIME<b>${fmtTime(c.bestTime)}</b></div>` : ''}<div>MAX WAVE<b>${c.maxWave}</b></div><div>TOTAL KILLS<b>${c.totalKills}</b></div>`
-      : `<div>5-SECTOR CAMPAIGN · ENDLESS SURVIVAL · BOSS RUSH · HANGAR &amp; 3 WEAPONS</div>`;
+      : `<div>10-SECTOR CAMPAIGN (2 CHAPTERS) · ENDLESS SURVIVAL · BOSS RUSH · HANGAR &amp; 3 WEAPONS</div>`;
   };
   renderCareer();
 
@@ -359,6 +359,7 @@ async function boot() {
   };
 
   $('btn-start').addEventListener('click', () => startGame(0, 'campaign', true));
+  $('btn-ch2').addEventListener('click', () => startGame(5, 'campaign', true));
   $('btn-survival').addEventListener('click', () => startGame(0, 'survival', true));
   $('btn-bossrush').addEventListener('click', () => startGame(0, 'bossrush', true));
   $('btn-restart').addEventListener('click', async () => {
@@ -432,7 +433,7 @@ async function boot() {
       ? 'KESSEL COMPACT VICTORY — TRY SURVIVAL OR BOSS RUSH'
       : currentMode === 'survival'
         ? `HIGHEST WAVE: ${c.maxWave} · BEST SCORE: ${c.bestScore.toLocaleString()}`
-        : `CHECKPOINT SAVED AT SECTOR ${mission.stage + 1}/5`;
+        : `CHECKPOINT SAVED AT SECTOR ${mission.stage + 1}/10`;
     $('end-stats').innerHTML =
       `<div><b>SCORE</b>${s.score.toLocaleString()} (MAX x${Math.max(1, s.maxCombo)})</div>` +
       `<div><b>TIME</b>${fmtTime(s.time)}${c.bestTime > 0 ? ` · BEST ${fmtTime(c.bestTime)}` : ''}</div>` +

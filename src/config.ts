@@ -9,8 +9,8 @@ export const SUN_DIR = new THREE.Vector3(
 ).normalize();
 
 export const WORLD = {
-  size: 920,
-  playRadius: 365,
+  size: 1120,
+  playRadius: 465,
   fogColor: new THREE.Color(0x7c6f66),
   fogDensity: 0.00155,
 };

@@ -454,11 +454,11 @@ export class Level {
     this.place('jersey_barrier', 12, 185, -0.1); this.place('jersey_barrier', 12, 181, -0.15);
     this.place('container', -22, 172, 0.18); this.place('container', 24, 136, -0.35);
     this.place('wrecked_car', 11, 238, 0.6); this.place('wrecked_car', -13, 192, -0.4); this.place('wrecked_car', 14, 122, 1.1);
-    // Flanking ruined buildings with varied scale, yaw & sinking so silhouettes look organic
+    // Flanking ruined buildings pushed comfortably wide of the (0, 290) hot-drop camera corridor so nothing ever blocks the view!
     const z1Buildings: [number, number, number, number, number][] = [
-      [-48, 255, 0.1, 0.95, 2], [48, 250, 1.6, 1.1, 0],
-      [-54, 200, 3.1, 1.25, 0], [56, 195, -1.5, 0.85, 4],
-      [-46, 140, 1.5, 1.05, 1], [52, 130, 0.0, 1.3, 0],
+      [-68, 258, 0.1, 0.95, 2], [68, 254, 1.6, 1.1, 0],
+      [-58, 200, 3.1, 1.25, 0], [60, 195, -1.5, 0.85, 4],
+      [-48, 140, 1.5, 1.05, 1], [54, 130, 0.0, 1.3, 0],
     ];
     z1Buildings.forEach(([x, z, yaw], i) => this.placeBlock(x, z, yaw, i));
 
@@ -518,8 +518,83 @@ export class Level {
     }
 
     // Second row of blocks behind the avenue frontage so the city reads dense from the street
-    const back: [number, number][] = [[-86, 240], [88, 225], [-92, 170], [90, 165], [-84, 95], [-90, -110], [92, -120], [-80, -250], [-24, -330], [176, 88], [174, 42]];
+    const back: [number, number][] = [[-104, 244], [104, 228], [-96, 170], [94, 165], [-84, 95], [-90, -110], [92, -120], [-80, -250], [-24, -330], [176, 88], [174, 42]];
     back.forEach(([x, z], i) => this.placeBlock(x, z, i * 1.7, i + 3));
+
+    // =========================================================================
+    // CHAPTER 2: IRON TIDE — 5 BRAND-NEW LOCATIONS (SECTORS 6–10)
+    // =========================================================================
+
+    // --- SECTOR 6: WEST AQUIFER BASIN (-175, -175) ---
+    this.place('lm_spire', -222, -212, 0.6);
+    this.place('lm_spire', -142, -238, 1.8);
+    this.place('lm_hall', -236, -150, 1.5);
+    this.place('lm_hall', -126, -135, -1.2);
+    for (const [n, x, z, yaw] of [
+      ['lm_tank', -198, -142, 0.2], ['lm_tank_broken', -154, -206, 1.1],
+      ['lm_tank', -216, -184, 2.0], ['lm_piperack', -182, -214, 0.4],
+    ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
+    this.place('container', -156, -158, 0.5); this.place('container', -194, -188, -0.7);
+    this.place('tank_wreck', -164, -196, 1.2); this.place('mech_wreck', -192, -156, -0.4);
+    this.place('sandbags', -176, -150, 0.1); this.place('wrecked_car', -142, -178, 0.9);
+    this.addWindBanner(-152, -162, 16, 0.4, 0x621814, 0x1c181a);
+
+    // --- SECTOR 7: SHATTERED VIADUCT (-230, -20) ---
+    this.addOverpass(-230, -52);
+    this.place('highway_ruin', -252, 22, 0.85, 1.15);
+    this.place('highway_ruin', -198, -8, -1.9, 1.1);
+    this.place('bld_tower_c', -282, -24, 1.55);
+    this.place('bld_block_a', -276, 36, 1.4);
+    this.place('bld_block_c', -176, -62, -1.6);
+    this.place('container', -218, -28, 0.2); this.place('container', -244, -6, 1.3);
+    this.place('container', -222, 16, -0.5); this.place('tank_wreck', -246, -34, 2.1);
+    this.place('mech_wreck', -208, 4, -1.2); this.place('jersey_barrier', -232, 28, 0.1);
+    this.place('wrecked_car', -224, -42, 0.4); this.place('wrecked_car', -236, 12, -0.9);
+
+    // --- SECTOR 8: ASHEN FUEL DEPOT (-165, 165) ---
+    this.place('lm_hall', -228, 178, 1.55);
+    this.place('lm_hall', -162, 228, 0.05);
+    for (const [n, x, z, yaw] of [
+      ['lm_tank', -194, 134, 0], ['lm_tank', -144, 136, 0.5],
+      ['lm_tank_broken', -196, 194, 1.4], ['lm_tank', -132, 198, 2.1],
+      ['lm_piperack', -168, 132, 0.05], ['lm_piperack', -198, 164, 1.55],
+    ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
+    this.place('bld_block_b', -234, 122, 1.1);
+    this.place('bld_shops', -112, 212, -0.8);
+    this.place('container', -154, 162, 0.3); this.place('container', -182, 174, -0.4);
+    this.place('tank_wreck', -148, 184, 1.8); this.place('mech_wreck', -186, 148, 0.5);
+    this.addWindBanner(-144, 152, 16, -0.6, 0x621814, 0x1c181a);
+
+    // --- SECTOR 9: SUNKEN REACTOR YARD (205, -145) ---
+    this.addCommsTower(258, -124, 52);
+    this.addCommsTower(182, -196, 48);
+    this.place('lm_hall', 262, -172, -1.5);
+    this.place('lm_hall', 152, -138, 1.55);
+    this.place('lm_piperack', 208, -104, 0.1);
+    this.place('lm_tank', 246, -98, 0.6);
+    this.place('bld_tower_c', 266, -78, -1.4);
+    this.place('container', 190, -134, 0.4); this.place('container', 224, -156, -0.6);
+    this.place('container', 202, -168, 1.2); this.place('tank_wreck', 228, -122, 2.4);
+    this.place('mech_wreck', 184, -162, -0.8); this.place('sandbags', 206, -124, 0.1);
+    this.addWindBanner(186, -124, 17, 0.4, 0x621814, 0x1c181a);
+    this.addWindBanner(234, -168, 17, -0.4, 0x621814, 0x1c181a);
+
+    // --- SECTOR 10: DOMINION CITADEL — FINAL BOSS ARENA (245, -275) ---
+    this.place('lm_spire', 302, -318, 0.5);
+    this.place('lm_spire', 186, -334, 2.1);
+    this.addCommsTower(245, -348, 64);
+    this.place('lm_hall', 316, -264, -1.4);
+    this.place('lm_hall', 174, -272, 1.5);
+    this.place('bld_block_c', 298, -214, -1.1);
+    this.place('bld_tower_c', 186, -220, 1.2);
+    this.place('bld_block_a', 290, -338, -0.5);
+    this.place('bld_block_a', 196, -340, 0.5);
+    // 6 wide tactical cover points around the Citadel Duel Arena
+    this.place('container', 208, -266, 0.5); this.place('container', 284, -264, -0.6);
+    this.place('container', 274, -308, 1.1); this.place('container', 216, -310, -1.1);
+    this.place('tank_wreck', 226, -238, 2.5); this.place('mech_wreck', 268, -240, -0.9);
+    this.addWindBanner(216, -242, 18, 0.3, 0x6a1410, 0x181416);
+    this.addWindBanner(274, -242, 18, -0.3, 0x6a1410, 0x181416);
 
     // Kessel Refinery: colossal water-pump spires with tank farms and pipe racks (story landmark, visible from the whole valley)
     this.place('lm_spire', -122, 18, 0.3);
@@ -530,16 +605,21 @@ export class Level {
       ['lm_tank', 92, -98, 0], ['lm_tank_broken', 142, -46, 2], ['lm_tank', 96, -44, 1.2], ['lm_piperack', 98, -72, 1.25],
     ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
 
-    // Clean flank transmission pylons + overhead power cables + subtle wind-torn banners (no cluttered road X-bars or artificial cliff stumps)
+    // Clean flank transmission pylons + overhead power cables + subtle wind-torn banners (including Chapter 2 west/east lines)
     const pylons: [number, number][] = [
       [-74, 265], [-82, 155], [-86, 45], [82, 180], [166, 102], [164, -18],
+      [-262, -115], [-266, 48], [-115, 190], [182, -88], [268, -204],
     ];
     for (const [px, pz] of pylons) this.place('pylon_tower', px, pz, 0.15, 1, true);
     this.addPowerCables([
       [new THREE.Vector3(-74, 0, 265), new THREE.Vector3(-82, 0, 155)],
       [new THREE.Vector3(-82, 0, 155), new THREE.Vector3(-86, 0, 45)],
-      [new THREE.Vector3(82, 0, 180), new THREE.Vector3(166, 0, 102)],
+      [new THREE.Vector3(82, 0, 180), new THREE.Vector3(166, 102, 0).set(166, 0, 102)],
       [new THREE.Vector3(166, 0, 102), new THREE.Vector3(164, 0, -18)],
+      [new THREE.Vector3(164, 0, -18), new THREE.Vector3(182, 0, -88)],
+      [new THREE.Vector3(182, 0, -88), new THREE.Vector3(268, 0, -204)],
+      [new THREE.Vector3(-262, 0, -115), new THREE.Vector3(-266, 0, 48)],
+      [new THREE.Vector3(-266, 0, 48), new THREE.Vector3(-115, 0, 190)],
     ]);
 
     // Subtle faction banners on flank poles
@@ -548,14 +628,17 @@ export class Level {
     this.addWindBanner(84, 96, 16, 0.6, 0x621814, 0x1c181a);
     this.addWindBanner(130, 58, 16, -0.8, 0x621814, 0x1c181a);
 
-    // Distant architectural skyline ring: shadowless ruined towers & spires deeply anchored on the outer ridge
+    // Distant architectural skyline ring: pushed far outside the expanded 10-sector playable valley (never blocks drop camera!)
     const skylineKinds: PropName[] = ['bld_tower_c', 'bld_block_c', 'bld_block_a', 'lm_spire'];
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2 + R() * 0.14;
-      const d = 315 + R() * 55;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2 + R() * 0.12;
+      const d = 470 + R() * 75;
+      const sx = Math.cos(a) * d, sz = Math.sin(a) * d;
+      // Keep direct south highway drop vista clean behind (0, 290)
+      if (Math.abs(sx) < 90 && sz > 320) continue;
       const kind = skylineKinds[i % skylineKinds.length];
-      const sc = kind === 'lm_spire' ? 1.15 : 1.1 + R() * 0.5;
-      this.place(kind, Math.cos(a) * d, Math.sin(a) * d, Math.atan2(-Math.cos(a), -Math.sin(a)) + (R() - 0.5) * 0.7, sc, false, 0x7b756e, 6.0, false);
+      const sc = kind === 'lm_spire' ? 1.25 : 1.15 + R() * 0.55;
+      this.place(kind, sx, sz, Math.atan2(-sx, -sz) + (R() - 0.5) * 0.7, sc, false, 0x7b756e, 6.0, false);
     }
 
     // Flush all queued props into batched InstancedMeshes & build fast spatial collider hash!
@@ -565,11 +648,12 @@ export class Level {
     // Grounded wreck fires (small, crisp, atmospheric — never blinding)
     const fires: [number, number, number][] = [[-24, 245, 0.85], [26, 200, 0.8], [38, 20, 0.9], [-32, -15, 0.85], [4, -172, 0.9], [54, -165, 1.0],
       [74, 58, 0.85], [132, 42, 0.9],
+      [-164, -196, 0.9], [-246, -34, 0.9], [-148, 184, 1.0], [228, -122, 0.9], [226, -238, 1.0], [268, -240, 1.0],
       [11, 238, 0.5], [-13, 192, 0.55], [14, 122, 0.5], [-12, 82, 0.5], [18, -12, 0.55], [-16, -88, 0.5], [-34, -40, 0.7], [-16, -150, 0.7]];
     fires.forEach(([x, z, s], i) => this.fx.addFire(new THREE.Vector3(x, heightAt(x, z) + 1.0, z), s, Infinity, i < 4));
 
     // Distant horizon smoke plumes ONLY on the outer valley rim (never blocking street combat!)
-    const columns: [number, number, number][] = [[-230, 80, 1.8], [240, -50, 2.0], [-160, -320, 2.0], [210, -290, 1.9], [250, 170, 1.6]];
+    const columns: [number, number, number][] = [[-330, 80, 2.0], [340, -50, 2.1], [-220, -390, 2.2], [320, -370, 2.2], [310, 220, 1.8], [-320, -240, 2.0]];
     for (const [x, z, s] of columns) this.fx.addSmokeColumn(new THREE.Vector3(x, heightAt(x, z), z), s);
 
     // Holographic objective marker (ground rings + soft column; the HUD draws the screen-space marker)

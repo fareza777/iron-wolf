@@ -7,6 +7,7 @@ const PORTRAIT_SVG: Record<string, string> = {
   HASK: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M10 38 C10 29 14 25 24 25 C34 25 38 29 38 38 Z" fill="rgba(255,181,71,0.16)" stroke="#ffb547" stroke-width="1.4"/><rect x="14" y="10" width="20" height="16" rx="5" fill="rgba(20,24,28,0.9)" stroke="#ffb547" stroke-width="1.4"/><path d="M16 17 H32 V21 H16 Z" fill="#ffb547" opacity="0.85"/><path d="M11 16 V23 M37 16 V23 M37 22 L30 25" stroke="#ffb547" stroke-width="1.6" fill="none"/></svg>`,
   MARA: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M9 38 C10 29 15 26 24 26 C33 26 38 29 39 38 Z" fill="rgba(127,227,255,0.15)" stroke="#7fe3ff" stroke-width="1.4"/><path d="M15 11 L24 8 L33 11 L35 23 L24 27 L13 23 Z" fill="rgba(16,24,30,0.92)" stroke="#7fe3ff" stroke-width="1.4"/><path d="M16 16 L24 19 L32 16 L31 20 L24 22 L17 20 Z" fill="#7fe3ff" opacity="0.9"/></svg>`,
   VARN: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M8 38 L13 26 L24 24 L35 26 L40 38 Z" fill="rgba(255,64,40,0.18)" stroke="#ff4028" stroke-width="1.5"/><path d="M13 10 L24 7 L35 10 L36 22 L24 26 L12 22 Z" fill="rgba(24,14,14,0.95)" stroke="#ff4028" stroke-width="1.5"/><path d="M15 16 L23 18 L17 20 Z M33 16 L25 18 L31 20 Z" fill="#ff3820"/></svg>`,
+  KORR: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M7 38 L12 25 L24 23 L36 25 L41 38 Z" fill="rgba(255,120,32,0.18)" stroke="#ff7a20" stroke-width="1.5"/><path d="M12 12 L19 7 H29 L36 12 L35 23 L24 27 L13 23 Z" fill="rgba(26,16,12,0.96)" stroke="#ff7a20" stroke-width="1.5"/><path d="M15 15 H33 V19 L24 21 L15 19 Z" fill="#ffb020"/><path d="M24 7 V14" stroke="#ff7a20" stroke-width="1.4"/></svg>`,
 };
 
 interface DmgFloat {
@@ -167,7 +168,7 @@ export class Hud {
     const sf = $('boss-stagger-fill') as HTMLElement | null;
     if (sf) sf.style.width = `${Math.max(0, Math.min(1, staggerFrac)) * 100}%`;
     const st = $('boss-stagger-tag');
-    if (st) st.textContent = staggered ? 'ARMOR BREACHED · 1.8x DMG' : 'STAGGER';
+    if (st) st.textContent = staggered ? 'ARMOR BREACHED · 1.5x DMG' : 'STAGGER';
   }
 
   setWaypoint(p: THREE.Vector3 | null) { this.waypoint = p; }
@@ -228,11 +229,11 @@ export class Hud {
     if (this.radioTimer <= 0 && this.radioQueue.length) {
       const r = this.radioQueue.shift()!;
       const box = $('radio');
-      $('radio-name').textContent = r.name === 'HASK' ? 'CMDR. HASK · LONG NIGHT' : r.name === 'MARA' ? 'CAPT. MARA · WOLF-1' : r.name === 'VARN' ? 'OVERLORD VARN · DOMINION' : r.name;
+      $('radio-name').textContent = r.name === 'HASK' ? 'CMDR. HASK · LONG NIGHT' : r.name === 'MARA' ? 'CAPT. MARA · WOLF-1' : r.name === 'VARN' ? 'OVERLORD VARN · DOMINION' : r.name === 'KORR' ? 'GEN. KORR · IRON TIDE' : r.name;
       $('radio-text').textContent = r.text;
       const port = $('radio-portrait');
       if (port) port.innerHTML = PORTRAIT_SVG[r.name] ?? PORTRAIT_SVG.HASK;
-      box.dataset.who = r.name.toLowerCase();
+      box.dataset.who = r.name === 'KORR' ? 'varn' : r.name.toLowerCase();
       box.classList.remove('hidden'); this.radioTimer = r.dur;
       if (r.voiceId) this.onRadioVoice?.(r.voiceId);
     }

@@ -25,6 +25,7 @@ export class Mission {
   private skipRequested = false;
   private trackLabel = '';
   private trackFilter: ((e: Enemy) => boolean) | null = null;
+  private trackGuideStationary = false;
   private lastTrackedCount = -1;
   onEnd?: (win: boolean) => void;
   onUpgradePrompt?: (choices: FieldUpgrade[], title: string) => Promise<FieldUpgrade>;
@@ -97,28 +98,40 @@ export class Mission {
       }
     }
 
-    if (this.boss) this.g.hud.boss(this.boss.alive, this.boss.hp / this.boss.maxHp, this.boss.tier === 'boss' ? 'WARLORD-CLASS ASSAULT MECH' : 'IRONCLAD SIEGE MECH', this.boss.staggerFrac, this.boss.staggeredT > 0);
+    if (this.boss) {
+      const bTitle = this.boss.tier === 'dreadnought' ? 'APEX DREADNOUGHT · SIEGEBREAKER'
+        : this.boss.tier === 'boss' ? 'WARLORD-CLASS ASSAULT MECH' : 'IRONCLAD SIEGE MECH';
+      this.g.hud.boss(this.boss.alive, this.boss.hp / this.boss.maxHp, bTitle, this.boss.staggerFrac, this.boss.staggeredT > 0);
+    }
     const alive = this.aliveCount();
     this.g.audio.setIntensity(Math.min(1, alive / 5 + (this.boss?.alive ? 0.6 : 0)));
 
-    // Live remaining target counter in top-left HUD (waypoint stays strictly for static navigation zones, never chasing enemies)
+    // Live remaining target counter in top-left HUD; guide icon ONLY attaches to stationary objective structures (Relays / Pumps / Silos / AA Nodes), NEVER moving enemies!
     if (this.trackFilter) {
       let count = 0;
+      let nearest: Enemy | null = null, bestD = Infinity;
       for (const e of this.enemies) {
-        if (e.alive && this.trackFilter(e)) count++;
+        if (!e.alive || !this.trackFilter(e)) continue;
+        count++;
+        if (this.trackGuideStationary) {
+          const d = e.pos.distanceToSquared(this.player.pos);
+          if (d < bestD) { bestD = d; nearest = e; }
+        }
       }
       if (count !== this.lastTrackedCount) {
         this.lastTrackedCount = count;
         this.g.hud.objectiveSilent(count > 0 ? `${this.trackLabel} · ${count} LEFT` : this.trackLabel);
       }
+      if (this.trackGuideStationary) this.g.hud.setWaypoint(nearest ? nearest.pos : null);
     }
   }
 
-  private setCombatTracking(label: string, filter: ((e: Enemy) => boolean) | null) {
+  private setCombatTracking(label: string, filter: ((e: Enemy) => boolean) | null, guideStationary = false) {
     this.trackLabel = label;
     this.trackFilter = filter;
+    this.trackGuideStationary = guideStationary;
     this.lastTrackedCount = -1;
-    if (filter) this.g.hud.setWaypoint(null);
+    if (filter && !guideStationary) this.g.hud.setWaypoint(null);
     this.g.hud.objective(label);
   }
 
@@ -132,7 +145,9 @@ export class Mission {
   private scout(x: number, z: number, drop: 'repair' | 'overdrive' = 'repair', hpScale = 1) { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), 'scout', hpScale), drop); }
   private ironclad(x: number, z: number, hpScale = 1) { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), 'ironclad', hpScale), 'overdrive'); }
   private turret(x: number, z: number, hpScale = 1) { return this.spawn(new LaserTurret(this.g, this.proj, this.player, V(x, 0, z), hpScale)); }
-  private relay(x: number, z: number) { return this.spawn(new RelayBeacon(this.g, this.proj, this.player, V(x, 0, z)), 'repair'); }
+  private relay(x: number, z: number, label = 'DOMINION RELAY', hpScale = 1, explosive = false) {
+    return this.spawn(new RelayBeacon(this.g, this.proj, this.player, V(x, 0, z), label, hpScale, explosive), 'repair');
+  }
   private barrel(x: number, z: number) { return this.spawn(new ExplosiveBarrel(this.g, this.proj, this.player, V(x, 0, z))); }
 
   private aliveCount() { return this.enemies.filter((e) => e.alive && e.countsAsHostile).length; }
@@ -178,21 +193,32 @@ export class Mission {
   }
 
   // =========================================================================
-  // MODE 1: MASSIVE 5-SECTOR CAMPAIGN — KESSEL FRONT
+  // MODE 1: MASSIVE 10-SECTOR CAMPAIGN — CHAPTER 1 (KESSEL FRONT) + CHAPTER 2 (IRON TIDE)
   // =========================================================================
   private async runCampaign(id: number, from: number) {
     const g = this.g, p = this.player, hud = g.hud;
-    const spawns = [V(0, 0, 290), V(12, 0, 118), V(8, 0, 42), V(12, 0, -70), V(18, 0, -135)];
+    const spawns = [
+      V(0, 0, 290),     // S1: Highway 9
+      V(12, 0, 118),    // S2: East Rail Yard
+      V(8, 0, 42),      // S3: Kessel Refinery Core
+      V(12, 0, -70),    // S4: Scorched Approach
+      V(18, 0, -135),   // S5: Kessel Comms Plaza (Warlord)
+      V(-95, 0, -190),  // S6: West Aquifer Basin (Chapter 2 Start!)
+      V(-222, 0, -110), // S7: Shattered Viaduct
+      V(-212, 0, 92),   // S8: Ashen Fuel Depot
+      V(168, 0, -52),   // S9: Sunken Reactor Yard
+      V(218, 0, -195),  // S10: Dominion Citadel (Siegebreaker)
+    ];
     this.stage = Math.min(from, spawns.length - 1);
     p.spawn(spawns[this.stage].x, spawns[this.stage].z, Math.PI);
     if (this.stage === 0) await this.intro(id);
-    else { hud.fade(false); p.controllable = true; g.input.enabled = true; }
+    else { hud.fade(false); p.controllable = true; g.input.enabled = true; g.input.lock(); }
     this.guard(id);
 
     // === SECTOR 1: HIGHWAY 9 OVERPASS (Fast, empowering CrazyGames opener!) ===
     if (this.stage <= 0) {
       this.stage = 0;
-      hud.sector('SECTOR 1/5 · HIGHWAY 9');
+      hud.sector('SECTOR 1/10 · HIGHWAY 9');
       this.setCombatTracking('Clear Highway 9 checkpoint', (e) => e.countsAsHostile);
       hud.radio('HASK', 'Wolf-4 is down by the overpass. Shoot red FUEL RACKS for chain blasts — clear the checkpoint!', 4.8, 'v_s1_wreck');
       // Wide-open, clearly visible spawns (zero overlap with cover/containers!)
@@ -216,7 +242,7 @@ export class Mission {
     // === SECTOR 2: EAST RAIL YARD — SABOTAGE 3 DOMINION RELAY BEACONS ===
     if (this.stage <= 1) {
       this.stage = 1;
-      hud.sector('SECTOR 2/5 · EAST RAIL YARD');
+      hud.sector('SECTOR 2/10 · EAST RAIL YARD');
       this.setCombatTracking('Advance to East Rail Yard', null);
       hud.setWaypoint(V(105, 0, 68));
       hud.radio('HASK', 'Dominion jammers are up in the East Rail Yard. Push east and wreck all 3 Relay Beacons!', 4.5, 'v_s2_start');
@@ -228,7 +254,8 @@ export class Mission {
       this.turret(82, 74); this.turret(124, 48);
       this.drone(108, 82); this.drone(120, 50);
       this.tank(106, 62, 'overdrive');
-      this.setCombatTracking('Destroy 3 Dominion Relays', (e) => e instanceof RelayBeacon);
+      // Stationary objective guide icon points directly to the nearest remaining Relay Beacon!
+      this.setCombatTracking('Destroy 3 Dominion Relays', (e) => e instanceof RelayBeacon, true);
       hud.warn('DESTROY ALL 3 RELAY BEACONS', 2.0);
       await this.until(() => !r1.alive && !r2.alive && !r3.alive); this.guard(id);
       // Grid collapse: automatically overload & destroy remaining Sector 2 turrets so there is zero tedious cleanup!
@@ -248,7 +275,7 @@ export class Mission {
     // === SECTOR 3: KESSEL REFINERY — JACKAL AMBUSH, COOLANT VALVE & IRONCLAD MINI-BOSS ===
     if (this.stage <= 2) {
       this.stage = 2;
-      hud.sector('SECTOR 3/5 · REFINERY CORE');
+      hud.sector('SECTOR 3/10 · REFINERY CORE');
       this.setCombatTracking('Breach Kessel Refinery', null);
       hud.setWaypoint(V(10, 0, 5));
       await this.until(() => p.pos.distanceTo(V(10, p.pos.y, 5)) < 75); this.guard(id);
@@ -309,7 +336,7 @@ export class Mission {
     // === SECTOR 4: SCORCHED APPROACH — LONG NIGHT TAKES AA FLAK & COMBINED ARMS GAUNTLET ===
     if (this.stage <= 3) {
       this.stage = 3;
-      hud.sector('SECTOR 4/5 · SCORCHED APPROACH');
+      hud.sector('SECTOR 4/10 · SCORCHED APPROACH');
       this.setCombatTracking('Advance to Scorched Approach', null);
       hud.setWaypoint(V(18, 0, -130));
       // Dramatic story beat: Dropship Long Night gets hit by AA flak and has to break orbit!
@@ -332,27 +359,189 @@ export class Mission {
     }
 
     // === SECTOR 5: KESSEL COMMS PLAZA — OVERLORD VARN ("WARLORD") ===
-    this.stage = 4;
-    hud.sector('SECTOR 5/5 · COMMS PLAZA');
-    this.setCombatTracking('Advance to Kessel Comms Plaza', null);
-    hud.setWaypoint(V(22, 0, -180));
-    await this.until(() => p.pos.distanceTo(V(22, p.pos.y, -185)) < 72); this.guard(id);
-    await this.bossIntro(id);
-    this.setCombatTracking('Destroy OVERLORD VARN', null);
+    if (this.stage <= 4) {
+      this.stage = 4;
+      hud.sector('SECTOR 5/10 · COMMS PLAZA');
+      this.setCombatTracking('Advance to Kessel Comms Plaza', null);
+      hud.setWaypoint(V(22, 0, -180));
+      await this.until(() => p.pos.distanceTo(V(22, p.pos.y, -185)) < 72); this.guard(id);
+      await this.bossIntro(id, 'boss', V(22, 0, -230));
+      this.setCombatTracking('Destroy OVERLORD VARN', null);
+      hud.setWaypoint(null);
+      this.barrel(-8, -212); this.barrel(52, -214); this.barrel(4, -186); this.barrel(24, -248);
+      this.boss!.onPhase2 = () => {
+        hud.radio('VARN', 'Enough games! Burn in the ash!', 3.8, 'v_boss_p2');
+        hud.warn('WARLORD ENRAGED — JUMP THE SHOCKWAVE!', 2.2);
+        this.drone(this.boss!.pos.x - 36, this.boss!.pos.z + 24);
+        this.drone(this.boss!.pos.x + 36, this.boss!.pos.z + 24);
+        this.spawnPickup(V(22, 0, -178), 'overdrive');
+        this.spawnPickup(V(-4, 0, -206), 'repair');
+        this.spawnPickup(V(48, 0, -206), 'repair');
+      };
+      await this.until(() => !this.boss!.alive); this.guard(id);
+      for (const e of this.enemies) if (e.alive && e.countsAsHostile) e.damage(9999, e.pos);
+      this.boss = null;
+      hud.boss(false);
+      this.onSectorClear?.(450);
+      hud.titleCard('CHAPTER 1 CLEARED', 'CHAPTER 2: IRON TIDE');
+      hud.warn('WARLORD DESTROYED — CHAPTER 2 BEGINNING!', 2.8);
+      await this.wait(2.4); this.guard(id);
+      await this.offerUpgrade(id, 'CHAPTER 1 CLEARED — SELECT FIELD MOD');
+    }
+
+    // =========================================================================
+    // CHAPTER 2: IRON TIDE — 5 BRAND-NEW LOCATIONS (SECTORS 6–10)
+    // =========================================================================
+
+    // === SECTOR 6: WEST AQUIFER BASIN — SABOTAGE 3 PRESSURE PUMPS ===
+    if (this.stage <= 5) {
+      this.stage = 5;
+      hud.sector('SECTOR 6/10 · WEST AQUIFER BASIN');
+      this.setCombatTracking('Advance to West Aquifer Basin', null);
+      hud.setWaypoint(V(-175, 0, -175));
+      hud.radio('HASK', 'Warlord is scrap, but General Korr seized the West Aquifer Basin! Wreck all 3 Pressure Pumps!', 5.2, 'v_s6_start');
+      await this.until(() => p.pos.distanceTo(V(-175, p.pos.y, -175)) < 85); this.guard(id);
+      hud.titleCard('LOCATION 6 / 10', 'WEST AQUIFER BASIN');
+      const p1 = this.relay(-152, -166, 'PRESSURE PUMP', 1.15);
+      const p2 = this.relay(-204, -184, 'PRESSURE PUMP', 1.15);
+      const p3 = this.relay(-176, -206, 'PRESSURE PUMP', 1.15);
+      this.barrel(-160, -170); this.barrel(-198, -178); this.barrel(-178, -196);
+      this.tank(-172, -178, 'repair', 1.15);
+      this.turret(-144, -184, 1.15); this.turret(-202, -160, 1.15);
+      this.drone(-164, -160, 1.15); this.drone(-190, -192, 1.15); this.drone(-176, -152, 1.15);
+      this.setCombatTracking('Destroy 3 Pressure Pumps', (e) => e instanceof RelayBeacon, true);
+      hud.warn('DESTROY ALL 3 AQUIFER PRESSURE PUMPS', 2.2);
+      await this.until(() => !p1.alive && !p2.alive && !p3.alive); this.guard(id);
+      for (const e of this.enemies) if (e.alive && e instanceof LaserTurret) e.damage(9999, e.pos);
+      if (this.aliveCount() > 0) {
+        this.setCombatTracking('Clear Basin patrols', (e) => e.countsAsHostile);
+        await this.until(() => this.aliveCount() === 0); this.guard(id);
+      }
+      this.setCombatTracking('West Aquifer secured', null);
+      this.onSectorClear?.(280);
+      await this.wait(1.2); this.guard(id);
+      await this.offerUpgrade(id, 'SECTOR 6 CLEARED — SELECT FIELD MOD');
+    }
+
+    // === SECTOR 7: SHATTERED VIADUCT — GENERAL KORR'S JACKAL HUNTER PACK ===
+    if (this.stage <= 6) {
+      this.stage = 6;
+      hud.sector('SECTOR 7/10 · SHATTERED VIADUCT');
+      this.setCombatTracking('Advance to Shattered Viaduct', null);
+      hud.setWaypoint(V(-230, 0, -20));
+      hud.radio('KORR', 'Varn was reckless. Let us see how your relic handles my Hunter Pack in the Shattered Viaduct.', 4.8, 'v_s7_viaduct');
+      await this.until(() => p.pos.distanceTo(V(-230, p.pos.y, -20)) < 85); this.guard(id);
+      hud.titleCard('LOCATION 7 / 10', 'SHATTERED VIADUCT');
+      hud.warn('JACKAL HUNTER PACK AMBUSH', 2.0);
+      this.barrel(-224, -32); this.barrel(-238, -8); this.barrel(-218, 12);
+      this.scout(-212, -34, 'repair', 1.2); this.scout(-248, -14, 'overdrive', 1.2); this.scout(-226, 18, 'repair', 1.2);
+      this.tank(-234, -44, 'repair', 1.2);
+      this.turret(-212, 8, 1.2); this.turret(-246, 14, 1.2);
+      this.drone(-220, -18, 1.2); this.drone(-240, -26, 1.2);
+      this.setCombatTracking('Eliminate Viaduct Hunter Pack', (e) => e.countsAsHostile);
+      await this.until(() => this.aliveCount() === 0); this.guard(id);
+      this.setCombatTracking('Shattered Viaduct cleared', null);
+      this.onSectorClear?.(320);
+      await this.wait(1.2); this.guard(id);
+      await this.offerUpgrade(id, 'SECTOR 7 CLEARED — SELECT FIELD MOD');
+    }
+
+    // === SECTOR 8: ASHEN FUEL DEPOT — DETONATE 4 EXPLOSIVE FUEL SILOS + IRONCLAD ENFORCER ===
+    if (this.stage <= 7) {
+      this.stage = 7;
+      hud.sector('SECTOR 8/10 · ASHEN FUEL DEPOT');
+      this.setCombatTracking('Advance to Ashen Fuel Depot', null);
+      hud.setWaypoint(V(-165, 0, 165));
+      hud.radio('HASK', 'Push into the Ashen Fuel Depot, Mara! Detonate all 4 Fuel Silos — starve their drop fleet!', 4.6, 'v_s8_depot');
+      await this.until(() => p.pos.distanceTo(V(-165, p.pos.y, 165)) < 85); this.guard(id);
+      hud.titleCard('LOCATION 8 / 10', 'ASHEN FUEL DEPOT');
+      const s1 = this.relay(-182, 148, 'FUEL SILO', 1.0, true);
+      const s2 = this.relay(-142, 152, 'FUEL SILO', 1.0, true);
+      const s3 = this.relay(-186, 184, 'FUEL SILO', 1.0, true);
+      const s4 = this.relay(-146, 186, 'FUEL SILO', 1.0, true);
+      this.barrel(-166, 156); this.barrel(-162, 178);
+      this.turret(-164, 144, 1.2); this.turret(-168, 192, 1.2);
+      this.tank(-152, 168, 'repair', 1.2);
+      this.drone(-176, 166, 1.2); this.drone(-148, 174, 1.2);
+      this.setCombatTracking('Detonate 4 Fuel Silos', (e) => e instanceof RelayBeacon, true);
+      hud.warn('DETONATE ALL 4 EXPLOSIVE FUEL SILOS', 2.2);
+      await this.until(() => [s1, s2, s3, s4].filter((x) => x.alive).length <= 1); this.guard(id);
+
+      // Ironclad Enforcer drops in to defend the last silo!
+      hud.warn('IRONCLAD ENFORCER DEPLOYED!', 2.2);
+      const enf = this.ironclad(-165, 170, 1.15);
+      this.boss = enf;
+      await this.until(() => !s1.alive && !s2.alive && !s3.alive && !s4.alive); this.guard(id);
+      for (const e of this.enemies) if (e.alive && e instanceof LaserTurret) e.damage(9999, e.pos);
+      if (this.aliveCount() > 0) {
+        this.setCombatTracking('Destroy Ironclad Enforcer', (e) => e.countsAsHostile);
+        await this.until(() => this.aliveCount() === 0); this.guard(id);
+      }
+      this.boss = null; hud.boss(false);
+      this.setCombatTracking('Fuel Depot destroyed', null);
+      this.onSectorClear?.(360);
+      await this.wait(1.2); this.guard(id);
+      await this.offerUpgrade(id, 'SECTOR 8 CLEARED — SELECT FIELD MOD');
+    }
+
+    // === SECTOR 9: SUNKEN REACTOR YARD — DESTROY 3 AA SHIELD NODES + LONG NIGHT RESUPPLY ===
+    if (this.stage <= 8) {
+      this.stage = 8;
+      hud.sector('SECTOR 9/10 · SUNKEN REACTOR YARD');
+      this.setCombatTracking('Advance to Sunken Reactor Yard', null);
+      hud.setWaypoint(V(205, 0, -145));
+      hud.radio('HASK', 'Long Night is back on approach, but Korr\'s anti-air grid has the sky locked! Destroy those 3 Shield Nodes!', 5.0, 'v_s9_reactor');
+      await this.until(() => p.pos.distanceTo(V(205, p.pos.y, -145)) < 88); this.guard(id);
+      hud.titleCard('LOCATION 9 / 10', 'SUNKEN REACTOR YARD');
+      const a1 = this.relay(184, -138, 'AA SHIELD NODE', 1.25);
+      const a2 = this.relay(230, -144, 'AA SHIELD NODE', 1.25);
+      const a3 = this.relay(208, -172, 'AA SHIELD NODE', 1.25);
+      this.barrel(194, -142); this.barrel(220, -152); this.barrel(206, -162);
+      this.tank(204, -150, 'repair', 1.25);
+      this.scout(186, -158, 'overdrive', 1.25);
+      this.turret(228, -128, 1.25); this.turret(192, -168, 1.25);
+      this.drone(208, -132, 1.25); this.drone(218, -164, 1.25);
+      this.setCombatTracking('Destroy 3 AA Shield Nodes', (e) => e instanceof RelayBeacon, true);
+      hud.warn('DESTROY ALL 3 AA SHIELD NODES', 2.2);
+      await this.until(() => !a1.alive && !a2.alive && !a3.alive); this.guard(id);
+      for (const e of this.enemies) if (e.alive && e instanceof LaserTurret) e.damage(9999, e.pos);
+      if (this.aliveCount() > 0) {
+        this.setCombatTracking('Clear Reactor Yard', (e) => e.countsAsHostile);
+        await this.until(() => this.aliveCount() === 0); this.guard(id);
+      }
+      // Long Night swoops overhead victorious & drops Overdrive + Repair before the Citadel showdown!
+      this.onDropshipFlyby?.(V(80, 108, -40), V(340, 128, -260), 7.5, false);
+      this.spawnPickup(V(205, 0, -145), 'overdrive');
+      this.spawnPickup(V(212, 0, -152), 'repair');
+      hud.radio('MARA', 'Shield grid is down. Drop the resupply — I am heading for the Citadel.', 3.8, 'v_s9_mara');
+      this.setCombatTracking('Reactor Yard secured', null);
+      this.onSectorClear?.(400);
+      await this.wait(1.5); this.guard(id);
+      await this.offerUpgrade(id, 'FINAL CITADEL PREP — SELECT FIELD MOD');
+    }
+
+    // === SECTOR 10: DOMINION CITADEL — FINAL BOSS: APEX DREADNOUGHT "SIEGEBREAKER" (GEN. KORR) ===
+    this.stage = 9;
+    hud.sector('SECTOR 10/10 · DOMINION CITADEL');
+    this.setCombatTracking('Assault Dominion Citadel', null);
+    hud.setWaypoint(V(245, 0, -262));
+    await this.until(() => p.pos.distanceTo(V(245, p.pos.y, -262)) < 80); this.guard(id);
+    await this.bossIntro(id, 'dreadnought', V(245, 0, -304));
+    this.setCombatTracking('Destroy SIEGEBREAKER', null);
     hud.setWaypoint(null);
-    this.barrel(-8, -212); this.barrel(52, -214); this.barrel(4, -186); this.barrel(24, -248);
+    this.barrel(218, -278); this.barrel(272, -278); this.barrel(230, -252); this.barrel(260, -296);
     this.boss!.onPhase2 = () => {
-      hud.radio('VARN', 'Enough games! Burn in the ash!', 3.8, 'v_boss_p2');
-      hud.warn('WARLORD ENRAGED — JUMP THE SHOCKWAVE!', 2.2);
-      this.drone(this.boss!.pos.x - 36, this.boss!.pos.z + 24);
-      this.drone(this.boss!.pos.x + 36, this.boss!.pos.z + 24);
-      this.spawnPickup(V(22, 0, -178), 'overdrive');
-      this.spawnPickup(V(-4, 0, -206), 'repair');
-      this.spawnPickup(V(48, 0, -206), 'repair');
+      hud.radio('KORR', 'Full reactor output! Tear Wolf-1 apart!', 3.8, 'v_s10_p2');
+      hud.warn('SIEGEBREAKER OVERDRIVE — EVADE BEAM & SHOCKWAVE!', 2.6);
+      this.drone(215, -268, 1.3); this.drone(275, -268, 1.3);
+      this.scout(245, -242, 'repair', 1.15);
+      this.spawnPickup(V(245, 0, -244), 'overdrive');
+      this.spawnPickup(V(212, 0, -282), 'repair');
+      this.spawnPickup(V(278, 0, -282), 'repair');
     };
     await this.until(() => !this.boss!.alive); this.guard(id);
-    this.onSectorClear?.(450);
-    await this.victory(id);
+    this.onSectorClear?.(800);
+    await this.victory(id, true);
   }
 
   // =========================================================================
@@ -496,10 +685,10 @@ export class Mission {
     p.pos.y += 110; p.body.root.position.copy(p.pos);
     p.invulnerable = true;
 
-    // Instant visual open straight into hot-drop (no 3s black screen!)
+    // Instant visual open straight into hot-drop (clean unobstructed drop corridor!)
     hud.fade(false);
     this.onDropshipFlyby?.(V(-90, 128, 360), V(110, 140, 140), 6.2, false);
-    hud.titleCard('KESSEL FRONT · 5 SECTORS', 'IRON WOLF');
+    hud.titleCard('10-SECTOR CAMPAIGN · 2 CHAPTERS', 'IRON WOLF');
     hud.radio('HASK', 'Seventh Lance is gone, Mara. Kessel Refinery falls tonight unless you hold it — hot-drop live!', 4.4, 'v_intro');
 
     let t = 0;
@@ -514,7 +703,8 @@ export class Mission {
         const f = p.body.boneWorld(s, new THREE.Vector3());
         g.fx.fire.spawn({ pos: f, vel: V(0, -28, 0), life: 0.16, size: 2.2, sizeEnd: 0.8, color: 0x9fd8ff, colorEnd: 0xff6a20, alpha: 1.4, alphaEnd: 0 });
       }
-      cam.position.set(land.x + 17, land.y + 5.5, land.z - 27);
+      // Keep drop camera centered cleanly inside the wide Highway 9 avenue so zero buildings ever block the frame
+      cam.position.set(land.x + 13, land.y + 7.5, land.z - 28);
       cam.lookAt(p.pos.clone().setY(p.pos.y + 6));
       cam.fov = 48; cam.updateProjectionMatrix();
     });
@@ -548,31 +738,38 @@ export class Mission {
     p.controllable = true; g.input.enabled = true; g.input.lock();
   }
 
-  private async bossIntro(id: number) {
+  private async bossIntro(id: number, tier: 'boss' | 'dreadnought' = 'boss', bp = V(22, 0, -230)) {
     const g = this.g, p = this.player, hud = g.hud;
     p.controllable = false; p.vel.set(0, 0, 0); p.laserT = 0; this.skipRequested = false;
     hud.setCinematic(true, true);
     for (const e of this.enemies) if (e.alive && !(e instanceof WalkerMech) && e.countsAsHostile) e.damage(9999, e.pos);
-    const bp = V(22, 0, -230);
-    const boss = this.spawn(new WalkerMech(g, this.proj, p, bp, 'boss'));
+    const boss = this.spawn(new WalkerMech(g, this.proj, p, bp, tier));
     this.boss = boss;
     boss.intro = true;
     const bpos = boss.pos.clone();
     const dur = Math.min(3.5, boss.body.playOnce('intro', 0.2) || 3.4);
     let t = 0;
-    g.renderer.setCinematic(true, bpos.clone().setY(bpos.y + 11));
+    g.renderer.setCinematic(true, bpos.clone().setY(bpos.y + 12));
     this.cine((cam, dt) => {
       t += dt;
       const k = ease(Math.min(1, t / dur));
-      cam.position.set(bpos.x - 10 + k * 6, bpos.y + 4 + k * 2, bpos.z + 32 - k * 6);
+      cam.position.set(bpos.x - 10 + k * 6, bpos.y + 5 + k * 2, bpos.z + 34 - k * 6);
       cam.lookAt(bpos.clone().setY(bpos.y + 12));
       cam.fov = 42 - k * 6; cam.updateProjectionMatrix();
     });
     g.audio.play('explosion', { volume: 0.7, rate: 0.5 });
-    hud.titleCard('ASSAULT-CLASS  ·  PILOT: "BUTCHER" VARN', 'WARLORD');
-    g.fx.shake = 0.6;
+    if (tier === 'dreadnought') {
+      hud.titleCard('APEX DREADNOUGHT  ·  GEN. KORR', 'SIEGEBREAKER');
+    } else {
+      hud.titleCard('ASSAULT-CLASS  ·  PILOT: "BUTCHER" VARN', 'WARLORD');
+    }
+    g.fx.shake = 0.65;
     await this.wait(dur, true); this.guard(id);
-    hud.radio('VARN', 'Kessel belongs to me, little wolf.', 3.2, 'v_boss_intro');
+    if (tier === 'dreadnought') {
+      hud.radio('KORR', 'You burned my relays, my pumps, and my fuel. Now face Siegebreaker at the Dominion Citadel!', 5.0, 'v_s10_korr');
+    } else {
+      hud.radio('VARN', 'Kessel belongs to me, little wolf.', 3.2, 'v_boss_intro');
+    }
     boss.body.endOneShot(0.3);
     g.renderer.setCinematic(false);
     p.rig.cinematic = null;
@@ -583,7 +780,7 @@ export class Mission {
     p.controllable = true;
   }
 
-  private async victory(id: number) {
+  private async victory(id: number, grandFinale = false) {
     const g = this.g, p = this.player, hud = g.hud, boss = this.boss!;
     p.controllable = false; p.invulnerable = true;
     for (const e of this.enemies) if (e.alive && e.countsAsHostile) e.damage(9999, e.pos);
@@ -602,20 +799,23 @@ export class Mission {
     await this.wait(0.8); this.guard(id);
     g.timeScale = 1;
     await this.wait(3.2); this.guard(id);
-    hud.radio('HASK', 'Kessel is ours! Mara… the Dominion has a hundred more of those.', 4.0, 'v_win_hask');
+    if (grandFinale) {
+      hud.radio('HASK', 'Siegebreaker is down! All 10 sectors of Kessel are free! Outstanding work, Captain Mara!', 4.6, 'v_s10_win');
+      hud.titleCard('ALL 10 SECTORS LIBERATED', 'KESSEL IS FREE');
+    } else {
+      hud.radio('HASK', 'Kessel is ours! Mara… the Dominion has a hundred more of those.', 4.0, 'v_win_hask');
+      hud.titleCard('VICTORY', 'IRON WOLF');
+    }
     t = 0;
     const pp = p.pos.clone();
     this.cine((cam, dt) => {
       t += dt;
-      const a = t * 0.1;
-      void a;
       cam.position.set(pp.x - 18 - t * 1.2, pp.y + 5 + t * 2.0, pp.z + 22 + t * 1.2);
       cam.lookAt(pp.clone().setY(pp.y + 8));
       cam.fov = 44; cam.updateProjectionMatrix();
     });
     g.renderer.setCinematic(true, pp.clone().setY(pp.y + 8));
     hud.radio('MARA', 'Then send me a hundred more targets.', 3.0, 'v_win_mara');
-    hud.titleCard('CHAPTER ONE: IRON TIDE', 'SURVIVAL UNLOCKED');
     await this.wait(3.6); this.guard(id);
     hud.fade(true);
     await this.wait(1.0); this.guard(id);

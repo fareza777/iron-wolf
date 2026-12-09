@@ -64,6 +64,15 @@ LINES = [
     ("v_boss_p2", v_varn, "Enough games! Burn in the ash!"),
     ("v_win_hask", v_hask, "Kessel is ours! Mara... the Dominion has a hundred more of those."),
     ("v_win_mara", v_mara, "Then send me a hundred more targets."),
+    # Chapter 2: Iron Tide (Sectors 6-10)
+    ("v_s6_start", v_hask, "Warlord is scrap, but General Korr just seized the West Aquifer Basin! Wreck all three pressure pumps before they poison Kessel's water!"),
+    ("v_s7_viaduct", v_varn, "Varn was reckless. Let us see how your relic handles my hunter pack in the Shattered Viaduct."),
+    ("v_s8_depot", v_hask, "Push into the Ashen Fuel Depot, Mara! Detonate all four fuel silos — starve their drop fleet!"),
+    ("v_s9_reactor", v_hask, "Long Night is back on approach, but Korr's anti-air grid has the sky locked! Destroy those three shield nodes!"),
+    ("v_s9_mara", v_mara, "Shield grid is down. Drop the resupply — I am heading for the Citadel."),
+    ("v_s10_korr", v_varn, "You burned my relays, my pumps, and my fuel. Now face Siegebreaker at the Dominion Citadel!"),
+    ("v_s10_p2", v_varn, "Full reactor output! Tear Wolf-One apart!"),
+    ("v_s10_win", v_hask, "Siegebreaker is down! All ten sectors of Kessel are free! Outstanding work, Captain Mara!"),
 ]
 
 for key, vid, text in LINES:

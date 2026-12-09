@@ -197,12 +197,15 @@ export class LaserTurret extends Enemy {
   }
 }
 
-/** Armored Dominion C3 Relay Beacon (Blender hard-surface relay_beacon with glowing crimson core strips). */
+/** Armored Dominion C3 Relay / Objective Structure (Blender hard-surface relay_beacon with glowing crimson core strips). */
 export class RelayBeacon extends Enemy {
-  readonly label = 'DOMINION RELAY';
+  readonly label: string;
+  readonly explosiveBlast: boolean;
   radius = 4.8;
-  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
-    super(g, proj, player, 340, 750);
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, customLabel = 'DOMINION RELAY', hpScale = 1, explosiveBlast = false) {
+    super(g, proj, player, Math.round(360 * hpScale), 750);
+    this.label = customLabel;
+    this.explosiveBlast = explosiveBlast;
     const { root, mats } = combatPropPart(g, 'relay_beacon');
     this.mats = mats;
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
@@ -219,8 +222,9 @@ export class RelayBeacon extends Enemy {
   }
   protected die() {
     const c = this.center(new THREE.Vector3());
-    this.g.fx.explosion(c, 2.0, { debris: 18 });
-    this.g.fx.ring(this.pos, 42, 0.6, 0xff4020);
+    if (this.explosiveBlast) this.proj.explode(c, 320, 34, 'all', 2.4);
+    else this.g.fx.explosion(c, 2.0, { debris: 18 });
+    this.g.fx.ring(this.pos, this.explosiveBlast ? 56 : 42, 0.6, 0xff4020);
     this.g.audio.play('explosion', { pos: c, volume: 1.4, range: 300, rate: 0.75 });
     later(() => {
       this.g.fx.explosion(this.pos.clone().setY(this.pos.y + 4), 1.4);
@@ -402,25 +406,33 @@ export class HoverTank extends Enemy {
   dispose() { super.dispose(); this.g.scene.remove(this.chargeLine); }
 }
 
-export type MechTier = 'scout' | 'ironclad' | 'boss';
+export type MechTier = 'scout' | 'ironclad' | 'boss' | 'dreadnought';
 
 export class WalkerMech extends Enemy {
-  get label() { return this.tier === 'boss' ? 'WARLORD' : this.tier === 'ironclad' ? 'IRONCLAD SIEGE' : 'JACKAL SCOUT'; }
-  get boss() { return this.tier === 'boss'; }
+  get label() {
+    return this.tier === 'dreadnought' ? 'SIEGEBREAKER'
+      : this.tier === 'boss' ? 'WARLORD'
+        : this.tier === 'ironclad' ? 'IRONCLAD SIEGE' : 'JACKAL SCOUT';
+  }
+  get boss() { return this.tier === 'boss' || this.tier === 'dreadnought'; }
   readonly tier: MechTier;
   radius: number;
   readonly body: MechBody;
   private yaw = 0;
   private vel = new THREE.Vector3();
-  private fireT = rnd(2, 3);
+  private fireT = rnd(1.8, 2.6);
   private burst = 0;
   private burstT = 0;
   private goal = new THREE.Vector3();
   private retarget = 0;
   phase = 1;
-  private rocketT = 6;
-  private plasmaT = 4;
-  private slamT = 9;
+  private rocketT = 5.2;
+  private plasmaT = 3.4;
+  private slamT = 7.5;
+  private beamCd = 8.5;
+  private beamCharge = -1;
+  private beamFire = 0;
+  private beamAim = new THREE.Vector3();
   stagger = 0;
   readonly maxStagger: number;
   staggeredT = 0;
@@ -430,21 +442,22 @@ export class WalkerMech extends Enemy {
 
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, bossOrTier: boolean | MechTier, hpScale = 1) {
     const tier: MechTier = typeof bossOrTier === 'string' ? bossOrTier : (bossOrTier ? 'boss' : 'scout');
-    const baseHp = tier === 'boss' ? 3400 : tier === 'ironclad' ? 1550 : 390;
+    // Bosses tuned to feel genuinely tough, menacing & tactical (never pushovers!)
+    const baseHp = tier === 'dreadnought' ? 7200 : tier === 'boss' ? 5400 : tier === 'ironclad' ? 2300 : 410;
     const hp = Math.round(baseHp * hpScale);
-    const score = tier === 'boss' ? 5000 : tier === 'ironclad' ? 2200 : 650;
+    const score = tier === 'dreadnought' ? 8500 : tier === 'boss' ? 5500 : tier === 'ironclad' ? 2400 : 650;
     super(g, proj, player, hp, score);
     this.tier = tier;
-    this.maxStagger = tier === 'boss' ? 460 : tier === 'ironclad' ? 260 : 0;
+    this.maxStagger = tier === 'dreadnought' ? 960 : tier === 'boss' ? 760 : tier === 'ironclad' ? 440 : 0;
     const asset = g.assets.get(tier === 'scout' ? 'scout_mech' : 'boss_mech') ?? g.assets.get('boss_mech')!;
-    const height = tier === 'boss' ? 18 : tier === 'ironclad' ? 14.5 : 10;
-    const tint = tier === 'ironclad' ? 0xc09888 : undefined;
-    const visor = tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
+    const height = tier === 'dreadnought' ? 20.5 : tier === 'boss' ? 18 : tier === 'ironclad' ? 14.5 : 10;
+    const tint = tier === 'dreadnought' ? 0x865056 : tier === 'ironclad' ? 0xc09888 : undefined;
+    const visor = tier === 'dreadnought' ? 0xffb820 : tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
     this.body = new MechBody(asset, height, { tint, visorColor: visor });
-    this.radius = tier === 'boss' ? 6.5 : tier === 'ironclad' ? 5.2 : 3.8;
+    this.radius = tier === 'dreadnought' ? 7.4 : tier === 'boss' ? 6.5 : tier === 'ironclad' ? 5.2 : 3.8;
     this.root = this.body.root;
-    this.walk = tier === 'boss' ? 5.2 : tier === 'ironclad' ? 5.8 : 7.5;
-    this.run = tier === 'boss' ? 8.6 : tier === 'ironclad' ? 9.5 : 12.5;
+    this.walk = tier === 'dreadnought' ? 6.4 : tier === 'boss' ? 6.0 : tier === 'ironclad' ? 6.0 : 7.8;
+    this.run = tier === 'dreadnought' ? 10.6 : tier === 'boss' ? 9.8 : tier === 'ironclad' ? 9.8 : 13.0;
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
     this.yaw = Math.atan2(player.pos.x - at.x, player.pos.z - at.z);
     g.scene.add(this.root);
@@ -463,23 +476,25 @@ export class WalkerMech extends Enemy {
   get staggerFrac() { return this.maxStagger > 0 ? Math.min(1, this.stagger / this.maxStagger) : 0; }
   override damage(amount: number, at: THREE.Vector3, isCrit = false, staggerMul = 1) {
     if (!this.alive) return;
-    const mult = this.staggeredT > 0 ? 1.8 : 1.0;
+    const mult = this.staggeredT > 0 ? 1.5 : 1.0;
     const finalAmt = amount * mult;
     this.body.recordImpact(at, Math.max(0, this.hp - finalAmt) / this.maxHp, this.g.fx);
-    // Build armor stagger on Boss & Ironclad (weakpoints & heavy rail shots break poise fast!)
+    // Build armor stagger on Boss & Ironclad (weakpoints & heavy rail shots break poise cleanly without stunlock cheesing!)
     if (this.maxStagger > 0 && this.staggeredT <= 0 && !this.intro) {
-      this.stagger += amount * (isCrit ? 1.65 : 0.65) * staggerMul;
+      this.stagger += amount * (isCrit ? 1.45 : 0.52) * staggerMul;
       if (this.stagger >= this.maxStagger) {
         this.stagger = this.maxStagger;
-        this.staggeredT = 3.2;
+        this.staggeredT = 2.4;
         this.burst = 0;
-        this.body.rig.squash(0.85);
+        this.beamCharge = -1;
+        this.beamFire = 0;
+        this.body.rig.squash(0.75);
         const c = this.center(new THREE.Vector3());
         this.g.fx.electricArc(c, 20);
         this.g.fx.ring(this.pos, 32, 0.5, 0x7fe3ff);
         this.g.audio.play('explosion', { pos: c, volume: 0.95, rate: 1.45, range: 220 });
         this.g.hitstop = 0.045;
-        this.g.hud.warn(`${this.label} STAGGERED — 1.8x DAMAGE!`, 2.2);
+        this.g.hud.warn(`${this.label} STAGGERED — 1.5x DAMAGE!`, 2.0);
       }
     }
     super.damage(finalAmt, at, isCrit, staggerMul);
@@ -490,10 +505,10 @@ export class WalkerMech extends Enemy {
     this.flashT > 0 && this.body.flash(this.flashT);
     this.flashT = 0;
     if (!this.alive || this.intro) { this.body.setLocomotion(0, this.walk, this.run, dt); this.sync(); this.body.update(dt); return; }
-    // Armor Break / Staggered state: boss halts attacks and sparks violently for 3.2s
+    // Armor Break / Staggered state: boss halts attacks and sparks violently for 2.4s
     if (this.staggeredT > 0) {
       this.staggeredT = Math.max(0, this.staggeredT - dt);
-      this.stagger = (this.staggeredT / 3.2) * this.maxStagger;
+      this.stagger = (this.staggeredT / 2.4) * this.maxStagger;
       this.vel.multiplyScalar(Math.max(0, 1 - dt * 5));
       this.body.setLocomotion(0, this.walk, this.run, dt);
       this.sync();
@@ -502,7 +517,7 @@ export class WalkerMech extends Enemy {
       if (Math.random() < dt * 7) this.g.fx.electricArc(this.center(new THREE.Vector3()), 6);
       return;
     } else if (this.maxStagger > 0 && this.stagger > 0) {
-      this.stagger = Math.max(0, this.stagger - 16 * dt);
+      this.stagger = Math.max(0, this.stagger - 28 * dt);
     }
     const pp = this.player.pos;
     const toP = v2.subVectors(pp, this.pos).setY(0);
@@ -538,108 +553,157 @@ export class WalkerMech extends Enemy {
 
     this.damageFx(dt, this.center(new THREE.Vector3()).setY(this.pos.y + this.body.height * 0.75));
     const aim = pCenter;
-    // Gatling / autocannon bursts (tuned for engaging CrazyGames pacing — dangerous without melting players instantly)
+    // Heavy Gatling / Autocannon bursts (relentless pressure on Boss / Dreadnought!)
+    const isTitan = this.tier === 'boss' || this.tier === 'dreadnought';
     this.fireT -= dt;
-    if (this.fireT <= 0 && this.burst <= 0 && dist < 240) {
-      this.burst = this.tier === 'boss' ? 10 : this.tier === 'ironclad' ? 8 : 5;
+    if (this.fireT <= 0 && this.burst <= 0 && this.beamFire <= 0 && dist < 260) {
+      this.burst = this.tier === 'dreadnought' ? 14 : this.tier === 'boss' ? 12 : this.tier === 'ironclad' ? 9 : 5;
       this.burstT = 0;
-      this.fireT = this.tier === 'boss' ? rnd(3.0, 4.0) : this.tier === 'ironclad' ? rnd(3.2, 4.2) : rnd(3.0, 4.4);
+      this.fireT = this.tier === 'dreadnought' ? rnd(1.8, 2.5) : this.tier === 'boss' ? rnd(2.1, 2.9) : this.tier === 'ironclad' ? rnd(2.6, 3.4) : rnd(3.0, 4.2);
     }
     if (this.burst > 0) {
       this.burstT -= dt;
       if (this.burstT <= 0) {
-        this.burstT = this.tier === 'scout' ? 0.13 : 0.095; this.burst--;
+        this.burstT = this.tier === 'scout' ? 0.13 : isTitan ? 0.08 : 0.095; this.burst--;
         const from = this.body.weaponTip('R', new THREE.Vector3());
-        const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.3)).add(new THREE.Vector3(rnd(-2.8, 2.8), rnd(-2.2, 2.2), rnd(-2.8, 2.8))).sub(from).normalize();
-        this.proj.shell(from, dir.clone().multiplyScalar(150), this.tier === 'boss' ? 6 : 5, 'enemy', 0xff5a30, 0.45);
-        this.g.fx.muzzle(from, dir, this.tier === 'scout' ? 0.85 : 1.2, 0xff8040);
+        const lead = isTitan ? 0.45 : 0.3;
+        const spread = isTitan ? 2.1 : 2.8;
+        const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(lead)).add(new THREE.Vector3(rnd(-spread, spread), rnd(-1.8, 1.8), rnd(-spread, spread))).sub(from).normalize();
+        const dmg = this.tier === 'dreadnought' ? 9 : this.tier === 'boss' ? 8 : this.tier === 'ironclad' ? 6 : 5;
+        this.proj.shell(from, dir.clone().multiplyScalar(isTitan ? 175 : 150), dmg, 'enemy', this.tier === 'dreadnought' ? 0xff9a28 : 0xff5a30, isTitan ? 0.55 : 0.45);
+        this.g.fx.muzzle(from, dir, this.tier === 'scout' ? 0.85 : 1.35, 0xff8040);
         this.body.rig.kick(0, 0.5);
-        this.g.audio.play('cannon', { pos: from, volume: this.tier === 'scout' ? 0.35 : 0.55, rate: this.tier === 'boss' ? 1.05 : 1.35, range: 150, minGap: 0.05 });
+        this.g.audio.play('cannon', { pos: from, volume: this.tier === 'scout' ? 0.35 : 0.6, rate: this.tier === 'dreadnought' ? 0.88 : this.tier === 'boss' ? 1.0 : 1.35, range: 170, minGap: 0.05 });
       }
     }
     if (this.tier === 'scout') return;
 
-    // Phase 2 transition for Boss & Ironclad
-    if (this.phase === 1 && this.hp < this.maxHp * 0.5) {
+    // Phase 2 transition for Boss, Dreadnought & Ironclad
+    if (this.phase === 1 && this.hp < this.maxHp * 0.52) {
       this.phase = 2;
       this.body.setEnraged(true);
-      this.g.fx.ring(this.pos, 48, 0.7, 0xff2818);
-      this.g.fx.shake = Math.min(1, this.g.fx.shake + 0.55);
+      this.g.fx.ring(this.pos, 56, 0.75, 0xff2818);
+      this.g.fx.shake = Math.min(1, this.g.fx.shake + 0.65);
+      // Repulse close-range facetankers on Phase 2 ignition
+      if (dist < 32 && this.player.alive) {
+        const push = this.player.pos.clone().sub(this.pos).setY(0).normalize();
+        this.player.vel.addScaledVector(push, 36);
+      }
       this.onPhase2?.();
     }
 
     // Telegraphed missile barrage with red ground danger rings!
     this.rocketT -= dt;
     if (this.rocketT <= 0) {
-      this.rocketT = this.phase === 2 ? rnd(6.0, 8.0) : rnd(7.8, 10.0);
-      const n = this.tier === 'boss' ? (this.phase === 2 ? 8 : 6) : 4;
+      this.rocketT = this.phase === 2 ? rnd(4.8, 6.4) : rnd(6.5, 8.2);
+      const n = this.tier === 'dreadnought' ? (this.phase === 2 ? 12 : 9) : this.tier === 'boss' ? (this.phase === 2 ? 10 : 7) : (this.phase === 2 ? 6 : 4);
+      const mDmg = this.tier === 'dreadnought' ? 32 : this.tier === 'boss' ? 28 : 24;
       for (let i = 0; i < n; i++) later(() => {
         if (!this.alive) return;
         const from = this.body.boneWorld(i % 2 ? 'L_Clavicle' : 'R_Clavicle', new THREE.Vector3()); from.y += 2.2;
-        const tgt = this.player.pos.clone().add(new THREE.Vector3(rnd(-14, 14), 0, rnd(-14, 14)));
+        const tgt = this.player.pos.clone().add(this.player.vel.clone().multiplyScalar(0.55)).add(new THREE.Vector3(rnd(-13, 13), 0, rnd(-13, 13)));
         tgt.y = heightAt(tgt.x, tgt.z);
-        const eta = Math.max(1.1, from.distanceTo(tgt) / 54);
-        this.g.fx.telegraph(tgt, 9.5, Math.min(2.3, eta));
-        this.proj.missile(from, new THREE.Vector3(rnd(-0.4, 0.4), 1, rnd(-0.4, 0.4)).normalize(), 24, 'enemy', undefined, tgt, 54, 2.2);
-        this.g.audio.play('missile', { pos: from, volume: 0.5, range: 200, minGap: 0.04 });
-      }, i * 115);
+        const eta = Math.max(1.0, from.distanceTo(tgt) / 58);
+        this.g.fx.telegraph(tgt, 10.2, Math.min(2.1, eta));
+        this.proj.missile(from, new THREE.Vector3(rnd(-0.4, 0.4), 1, rnd(-0.4, 0.4)).normalize(), mDmg, 'enemy', undefined, tgt, 58, 2.5);
+        this.g.audio.play('missile', { pos: from, volume: 0.55, range: 220, minGap: 0.04 });
+      }, i * 95);
       this.g.hud.warn('INCOMING BARRAGE — DASH OR EVADE', 1.6);
     }
 
-    // Heavy Plasma Lance
+    // Heavy Plasma Lance (fires twin volley in Phase 2 for Warlord / Dreadnought!)
     this.plasmaT -= dt;
-    if (this.plasmaT <= 0) {
-      this.plasmaT = this.phase === 2 ? rnd(3.8, 5.2) : rnd(5.5, 7.5);
-      const from = this.body.boneWorld('L_Hand', new THREE.Vector3());
-      const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.65)).sub(from).normalize();
-      this.proj.bolt(from, dir.multiplyScalar(78), this.tier === 'boss' ? 42 : 34, 'enemy', 0xb050ff, 2.2);
-      this.g.fx.muzzle(from, dir.clone().normalize(), 2.2, 0xc070ff);
-      this.g.audio.play('laser', { pos: from, volume: 0.9, rate: 0.5, range: 220 });
+    if (this.plasmaT <= 0 && this.beamFire <= 0) {
+      this.plasmaT = this.phase === 2 ? rnd(2.8, 3.9) : rnd(4.4, 6.0);
+      const shots = isTitan && this.phase === 2 ? 2 : 1;
+      for (let s = 0; s < shots; s++) later(() => {
+        if (!this.alive || this.staggeredT > 0) return;
+        const from = this.body.boneWorld('L_Hand', new THREE.Vector3());
+        const dir = this.player.center(new THREE.Vector3()).add(this.player.vel.clone().multiplyScalar(0.75)).sub(from).normalize();
+        const pDmg = this.tier === 'dreadnought' ? 62 : this.tier === 'boss' ? 56 : 40;
+        this.proj.bolt(from, dir.multiplyScalar(90), pDmg, 'enemy', this.tier === 'dreadnought' ? 0xff7020 : 0xb050ff, 2.5);
+        this.g.fx.muzzle(from, dir.clone().normalize(), 2.4, 0xc070ff);
+        this.g.audio.play('laser', { pos: from, volume: 0.95, rate: 0.5, range: 240 });
+      }, s * 320);
     }
 
-    // Boss Phase 2 Signature: Ground Shockwave Slam (forces Jump Jets [SPACE]!)
-    if (this.tier === 'boss' && this.phase === 2) {
+    // Titan Signature #1: Sweeping Thermal Rail-Beam (forces Thruster Dash [Q] or cover!)
+    if (isTitan) {
+      if (this.beamCharge >= 0) {
+        this.beamCharge += dt;
+        const from = this.body.weaponTip('L', new THREE.Vector3());
+        this.g.fx.glow.spawn({ pos: from, life: 0.06, size: 4 + this.beamCharge * 7, color: 0xff3020, alpha: 1.9, alphaEnd: 0 });
+        this.beamAim.lerp(aim, Math.min(1, dt * 6));
+        if (this.beamCharge >= 1.25) {
+          this.beamCharge = -1;
+          this.beamFire = this.tier === 'dreadnought' ? 1.55 : 1.25;
+          this.g.audio.play('laser', { pos: from, volume: 1.2, rate: 0.55, range: 280 });
+        }
+      } else if (this.beamFire > 0) {
+        this.beamFire -= dt;
+        const from = this.body.weaponTip('L', new THREE.Vector3());
+        // Tracks player smoothly so standing still melts you, while Dashing [Q] dodges cleanly!
+        this.beamAim.lerp(aim, Math.min(1, dt * (this.tier === 'dreadnought' ? 3.2 : 2.5)));
+        const dir = this.beamAim.clone().sub(from).normalize();
+        const dps = this.tier === 'dreadnought' ? 165 : 145;
+        const br = this.proj.beam(from, dir, 360, dps * dt, 'enemy', this.tier === 'dreadnought' ? 0xff9a18 : 0xff2818, 1.35, 0.06, `boss-beam-${this.tier}`);
+        if (br.hit) this.g.fx.laserHit(br.end, br.hit.normal, dt, !!br.hit.target?.metal, 0xff2818);
+      } else {
+        this.beamCd -= dt;
+        if (this.beamCd <= 0 && dist < 210 && this.canSee(this.center(new THREE.Vector3()), aim)) {
+          this.beamCd = this.phase === 2 ? rnd(7.5, 9.5) : rnd(10.5, 13.0);
+          this.beamCharge = 0;
+          this.beamAim.copy(aim);
+          this.g.audio.play('railgun_charge', { pos: this.pos, volume: 1.0, rate: 0.85, range: 260 });
+          this.g.hud.warn('THERMAL BEAM CHARGING — DASH [Q] OR TAKE COVER!', 1.4);
+        }
+      }
+    }
+
+    // Titan Signature #2 (Phase 2): Ground Shockwave Slam (forces Jump Jets [SPACE]!)
+    if (isTitan && this.phase === 2) {
       this.slamT -= dt;
-      if (this.slamT <= 0 && dist < 85) {
-        this.slamT = rnd(11, 14);
+      if (this.slamT <= 0 && dist < 95) {
+        this.slamT = this.tier === 'dreadnought' ? rnd(7.5, 9.5) : rnd(8.8, 11.2);
         this.g.hud.warn('SHOCKWAVE INCOMING — JUMP JETS [SPACE]!', 1.5);
-        this.g.fx.telegraph(this.pos, 52, 1.5, 0xff2244);
+        this.g.fx.telegraph(this.pos, 58, 1.35, 0xff2244);
         this.g.audio.play('railgun_charge', { pos: this.pos, volume: 1.0, rate: 0.7, range: 240 });
         later(() => {
-          if (!this.alive) return;
-          this.body.rig.squash(0.45);
-          this.g.fx.ring(this.pos, 108, 0.72, 0xff2a38);
-          this.g.fx.explosion(this.pos.clone().setY(this.pos.y + 1.5), 1.4, { debris: 10 });
+          if (!this.alive || this.staggeredT > 0) return;
+          this.body.rig.squash(0.5);
+          this.g.fx.ring(this.pos, 118, 0.72, 0xff2a38);
+          this.g.fx.explosion(this.pos.clone().setY(this.pos.y + 1.5), 1.5, { debris: 12 });
           this.g.audio.play('explosion', { pos: this.pos, volume: 1.5, rate: 0.55, range: 280 });
-          this.g.fx.shake = Math.min(1.0, this.g.fx.shake + 0.75);
+          this.g.fx.shake = Math.min(1.0, this.g.fx.shake + 0.8);
           const pd = Math.hypot(this.player.pos.x - this.pos.x, this.player.pos.z - this.pos.z);
           const playerAlt = this.player.pos.y - heightAt(this.player.pos.x, this.player.pos.z);
-          if (pd < 52 && playerAlt < 4.5 && this.player.alive) {
-            this.player.damage(85, this.pos);
+          if (pd < 58 && playerAlt < 5.0 && this.player.alive) {
+            this.player.damage(this.tier === 'dreadnought' ? 130 : 115, this.pos);
           }
-        }, 1500);
+        }, 1350);
       }
     }
   }
 
   protected die() {
     const g = this.g;
+    const isTitan = this.tier === 'boss' || this.tier === 'dreadnought';
     const isMajor = this.tier !== 'scout';
     this.body.playOnce('death', 0.3);
     const c = this.center(new THREE.Vector3());
     g.fx.explosion(c, isMajor ? 1.8 : 1.2);
     g.audio.play('explosion', { pos: c, volume: 1.4, range: 300 });
-    const n = this.tier === 'boss' ? 10 : this.tier === 'ironclad' ? 6 : 3;
+    const n = isTitan ? 10 : this.tier === 'ironclad' ? 6 : 3;
     for (let i = 1; i <= n; i++) later(() => {
       const p = this.center(new THREE.Vector3()).add(new THREE.Vector3(rnd(-4, 4), rnd(-5, 4), rnd(-4, 4)));
       g.fx.explosion(p, isMajor ? rnd(0.8, 1.6) : 0.7);
       g.audio.play('explosion', { pos: p, volume: 1, range: 300 });
-    }, i * (this.tier === 'boss' ? 320 : 360));
+    }, i * (isTitan ? 320 : 360));
     later(() => {
       this.body.darken();
-      if (isMajor) { const p = this.pos.clone().setY(this.pos.y + 2); g.fx.explosion(p, this.tier === 'boss' ? 3.2 : 2.2, { debris: 24 }); g.audio.play('explosion', { volume: 1.5, rate: 0.6 }); }
+      if (isMajor) { const p = this.pos.clone().setY(this.pos.y + 2); g.fx.explosion(p, isTitan ? 3.4 : 2.2, { debris: 24 }); g.audio.play('explosion', { volume: 1.5, rate: 0.6 }); }
       g.fx.addFire(this.pos.clone().setY(this.pos.y + 1.5), isMajor ? 1.5 : 0.9, 120);
       g.fx.addSmokeColumn(this.pos.clone(), isMajor ? 1.3 : 0.7, 120);
-    }, this.tier === 'boss' ? 3400 : 1600);
+    }, isTitan ? 3400 : 1600);
   }
 }

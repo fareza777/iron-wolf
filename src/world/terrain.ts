@@ -10,11 +10,21 @@ export const ROAD: [number, number][] = [
 export const SPUR_ROAD: [number, number][] = [
   [-2, 115], [46, 112], [95, 102], [128, 72], [116, 12], [58, -12], [10, -10],
 ];
+// Chapter 2 West Loop: Comms Plaza -> West Aquifer Basin (S6) -> Shattered Viaduct (S7) -> Ashen Fuel Depot (S8)
+export const WEST_ROAD: [number, number][] = [
+  [22, -210], [-75, -198], [-175, -175], [-222, -100], [-230, -20], [-212, 82], [-165, 165], [-85, 180], [-4, 130],
+];
+// Chapter 2 East Citadel Road: East Rail Yard / Comms Plaza -> Sunken Reactor Yard (S9) -> Dominion Citadel (S10)
+export const CITADEL_ROAD: [number, number][] = [
+  [128, 72], [176, -35], [205, -145], [232, -218], [245, -275], [135, -255], [22, -210],
+];
 
 export const CRATERS: [number, number, number, number][] = [
   [-28, 175, 9, 1.8], [32, 125, 11, 2.2], [-42, 55, 8, 1.8], [48, 15, 10, 2.1], [-22, -30, 12, 2.4],
   [54, -95, 9, 1.8], [-50, -145, 10, 2.2], [65, -195, 11, 2.3], [-10, -245, 9, 1.9],
   [92, 68, 10, 2.0], [134, 34, 9, 1.9],
+  // Chapter 2 craters across the 5 new locations
+  [-150, -155, 12, 2.2], [-200, -190, 11, 2.0], [-240, 10, 10, 2.1], [-185, 145, 12, 2.2], [190, -125, 11, 2.0], [260, -260, 13, 2.4],
 ];
 
 function distToPolyline(pts: [number, number][], x: number, z: number) {
@@ -30,7 +40,12 @@ function distToPolyline(pts: [number, number][], x: number, z: number) {
 }
 
 export function distToRoad(x: number, z: number) {
-  return Math.min(distToPolyline(ROAD, x, z), distToPolyline(SPUR_ROAD, x, z));
+  return Math.min(
+    distToPolyline(ROAD, x, z),
+    distToPolyline(SPUR_ROAD, x, z),
+    distToPolyline(WEST_ROAD, x, z),
+    distToPolyline(CITADEL_ROAD, x, z),
+  );
 }
 
 export function roadMask(x: number, z: number) {
@@ -48,11 +63,16 @@ function computeHeight(x: number, z: number) {
   // Natural sweeping desert mountain ridge profile around the valley bowl
   const ridge = fbm(x * 0.009 + 3, z * 0.009, 4) * 0.72 + fbm(x * 0.022 - 4, z * 0.022, 3) * 0.28;
   h += rim * (38 + ridge * 82);
-  // Grade main highway, East Relay Outpost yard, and Boss Plaza smoothly for clean mech combat
+  // Grade main highway, Chapter 1 & Chapter 2 arenas smoothly for clean mech combat
   const rm = 1 - THREE.MathUtils.smoothstep(distToRoad(x, z), 9, 26);
   const plaza = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - 22, z + 210), 48, 88);
   const eastYard = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - 110, z - 55), 42, 78);
-  h = THREE.MathUtils.lerp(h, h * 0.18, Math.max(rm, plaza, eastYard));
+  const s6Basin = 1 - THREE.MathUtils.smoothstep(Math.hypot(x + 175, z + 175), 50, 92);
+  const s7Viaduct = 1 - THREE.MathUtils.smoothstep(Math.hypot(x + 230, z + 20), 46, 86);
+  const s8Depot = 1 - THREE.MathUtils.smoothstep(Math.hypot(x + 165, z - 165), 50, 90);
+  const s9Reactor = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - 205, z + 145), 50, 90);
+  const s10Citadel = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - 245, z + 275), 62, 105);
+  h = THREE.MathUtils.lerp(h, h * 0.18, Math.max(rm, plaza, eastYard, s6Basin, s7Viaduct, s8Depot, s9Reactor, s10Citadel));
   for (const [cx, cz, cr, cd] of CRATERS) {
     const d = Math.hypot(x - cx, z - cz) / cr;
     if (d < 1.6) h += d < 1 ? -cd * (1 - d * d) : cd * 0.32 * Math.sin(((d - 1) / 0.6) * Math.PI);

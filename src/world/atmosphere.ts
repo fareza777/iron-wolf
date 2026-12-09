@@ -183,12 +183,22 @@ export function createAtmosphereMood(
   const skyMat = sky.material as THREE.ShaderMaterial;
   const fog = scene.fog as THREE.FogExp2;
   const presets = [
-    // S1-S2: Golden dusk haze
+    // 0 (S1-S2): Golden dusk haze (Highway 9 & East Rail Yard)
     { fog: new THREE.Color(0x9a6c4e), dens: WORLD.fogDensity, sun: new THREE.Color(0xffb06a), sunI: 5.8, hemi: new THREE.Color(0x7f9bc4), hemiI: 0.45, storm: 0.0 },
-    // S3-S4: Refinery ash & industrial smoke
+    // 1 (S3-S4): Refinery ash & industrial smoke
     { fog: new THREE.Color(0x7e5340), dens: WORLD.fogDensity * 1.18, sun: new THREE.Color(0xff9248), sunI: 5.2, hemi: new THREE.Color(0x65748f), hemiI: 0.42, storm: 0.42 },
-    // S5 / Warlord Arena: Crimson dust storm
+    // 2 (S5): Crimson dust storm (Comms Plaza — Warlord)
     { fog: new THREE.Color(0x693a2d), dens: WORLD.fogDensity * 1.32, sun: new THREE.Color(0xff7236), sunI: 4.8, hemi: new THREE.Color(0x5b506c), hemiI: 0.38, storm: 0.85 },
+    // 3 (S6): West Aquifer Basin — cool misty twilight haze
+    { fog: new THREE.Color(0x526576), dens: WORLD.fogDensity * 1.15, sun: new THREE.Color(0xc4d4e8), sunI: 4.9, hemi: new THREE.Color(0x6c8eb2), hemiI: 0.52, storm: 0.32 },
+    // 4 (S7): Shattered Viaduct — ochre desert canyon sandstorm
+    { fog: new THREE.Color(0xa67848), dens: WORLD.fogDensity * 1.28, sun: new THREE.Color(0xffb866), sunI: 5.5, hemi: new THREE.Color(0x887660), hemiI: 0.46, storm: 0.55 },
+    // 5 (S8): Ashen Fuel Depot — blazing soot & furnace orange glow
+    { fog: new THREE.Color(0x6e4328), dens: WORLD.fogDensity * 1.32, sun: new THREE.Color(0xff7d34), sunI: 5.1, hemi: new THREE.Color(0x7a5442), hemiI: 0.42, storm: 0.72 },
+    // 6 (S9): Sunken Reactor Yard — electric blue-violet stormfront
+    { fog: new THREE.Color(0x3f4964), dens: WORLD.fogDensity * 1.24, sun: new THREE.Color(0x9db8e6), sunI: 4.5, hemi: new THREE.Color(0x5d709c), hemiI: 0.48, storm: 0.82 },
+    // 7 (S10): Dominion Citadel — apocalyptic crimson-violet lightning tempest
+    { fog: new THREE.Color(0x582928), dens: WORLD.fogDensity * 1.38, sun: new THREE.Color(0xff5a32), sunI: 4.6, hemi: new THREE.Color(0x5a4468), hemiI: 0.40, storm: 0.96 },
   ];
   let stormFlash = 0;
   let flashCd = 4.5;
@@ -196,7 +206,7 @@ export function createAtmosphereMood(
 
   return {
     update(dt: number, stage: number, bossEnraged: boolean) {
-      const idx = stage <= 1 ? 0 : stage <= 3 ? 1 : 2;
+      const idx = stage <= 1 ? 0 : stage <= 3 ? 1 : stage === 4 ? 2 : Math.min(7, stage - 2);
       const target = presets[idx];
       const k = 1 - Math.exp(-dt * 0.9);
       fog.color.lerp(target.fog, k);
@@ -208,12 +218,12 @@ export function createAtmosphereMood(
       curStorm += ((bossEnraged ? 1.0 : target.storm) - curStorm) * k;
       skyMat.uniforms.storm.value = curStorm;
 
-      // Distant storm sheet-lightning during Sector 5 / Warlord Phase 2
-      if (idx === 2 || bossEnraged) {
+      // Distant storm sheet-lightning during Sector 5, Sector 9, Sector 10, or any Boss Phase 2
+      if (idx === 2 || idx >= 6 || bossEnraged) {
         flashCd -= dt;
         if (flashCd <= 0) {
-          stormFlash = bossEnraged ? 1.0 : 0.65;
-          flashCd = bossEnraged ? 2.4 + Math.random() * 3.5 : 6.0 + Math.random() * 6.5;
+          stormFlash = bossEnraged || idx === 7 ? 1.0 : 0.7;
+          flashCd = bossEnraged ? 2.2 + Math.random() * 3.0 : 4.8 + Math.random() * 5.5;
         }
       }
       stormFlash = Math.max(0, stormFlash - dt * 4.2);
@@ -251,9 +261,11 @@ export function createSearchlights(scene: THREE.Scene) {
   });
   const pivots: { obj: THREE.Object3D; speed: number; phase: number; tilt: number }[] = [];
   const towers: [number, number, number][] = [
-    [-46, 82, 48],   // West Refinery Spire
-    [68, 76, -12],   // East Refinery Spire
-    [22, 86, -245],  // Comms Plaza Tower
+    [-46, 82, 48],    // West Refinery Spire
+    [68, 76, -12],    // East Refinery Spire
+    [22, 86, -245],   // Comms Plaza Tower
+    [-190, 82, -210], // Sector 6 West Aquifer Spire
+    [245, 90, -335],  // Sector 10 Dominion Citadel Spire
   ];
   towers.forEach(([x, y, z], i) => {
     const p = new THREE.Group();
