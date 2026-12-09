@@ -99,21 +99,16 @@ export class Mission {
     const alive = this.aliveCount();
     this.g.audio.setIntensity(Math.min(1, alive / 5 + (this.boss?.alive ? 0.6 : 0)));
 
-    // Live remaining target counter + automatic waypoint onto nearest remaining hostile (zero stuck objectives!)
+    // Live remaining target counter in top-left HUD (waypoint stays strictly for static navigation zones, never chasing enemies)
     if (this.trackFilter) {
       let count = 0;
-      let nearest: Enemy | null = null, bestD = Infinity;
       for (const e of this.enemies) {
-        if (!e.alive || !this.trackFilter(e)) continue;
-        count++;
-        const d = e.pos.distanceToSquared(this.player.pos);
-        if (d < bestD) { bestD = d; nearest = e; }
+        if (e.alive && this.trackFilter(e)) count++;
       }
       if (count !== this.lastTrackedCount) {
         this.lastTrackedCount = count;
         this.g.hud.objectiveSilent(count > 0 ? `${this.trackLabel} · ${count} LEFT` : this.trackLabel);
       }
-      if (nearest) this.g.hud.setWaypoint(nearest.pos);
     }
   }
 
@@ -121,6 +116,7 @@ export class Mission {
     this.trackLabel = label;
     this.trackFilter = filter;
     this.lastTrackedCount = -1;
+    if (filter) this.g.hud.setWaypoint(null);
     this.g.hud.objective(label);
   }
 
