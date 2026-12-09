@@ -50,6 +50,8 @@ export abstract class Enemy implements Damageable {
   readonly scoreValue: number;
   /** Optional: counts toward wave/sector clear (explosive barrels return false). */
   countsAsHostile = true;
+  /** Live damage reduction (0..0.5) applied while tethered by a live Aegis Support Drone. */
+  shieldMul = 1.0;
   private smokeT = 0;
 
   protected damageFx(dt: number, at: THREE.Vector3) {
@@ -66,9 +68,11 @@ export abstract class Enemy implements Damageable {
     this.scoreValue = scoreValue;
   }
   abstract center(out: THREE.Vector3): THREE.Vector3;
-  damage(amount: number, _at: THREE.Vector3, _isCrit = false, _staggerMul = 1) {
+  damage(amount: number, at: THREE.Vector3, _isCrit = false, _staggerMul = 1) {
     if (!this.alive) return;
-    this.hp -= amount; this.flashT = 1;
+    const eff = amount * this.shieldMul;
+    if (this.shieldMul < 0.95) this.g.fx.electricArc(at, 4);
+    this.hp -= eff; this.flashT = 1;
     if (this.hp <= 0) {
       this.hp = 0; this.alive = false;
       if (this.countsAsHostile) this.g.stats.kills++;
@@ -103,6 +107,23 @@ function combatPropPart(g: Game, partName: string) {
     const mat = (m.material as THREE.MeshStandardMaterial).clone();
     mat.envMapIntensity = 0.65;
     if (!/glow/.test(mat.name)) { mat.emissive = new THREE.Color(0); mats.push(mat); }
+    m.material = mat;
+    m.castShadow = true; m.receiveShadow = true;
+  });
+  return { root, mats };
+}
+
+function enemyAddonPart(g: Game, partName: string) {
+  const src = g.assets.get('enemy_addons')?.scene.getObjectByName(partName);
+  const root = src ? src.clone(true) : new THREE.Group();
+  const mats: THREE.MeshStandardMaterial[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    mat.envMapIntensity = 0.72;
+    if (/glow/.test(mat.name)) mat.emissiveIntensity = 1.8;
+    else { mat.emissive = new THREE.Color(0); mats.push(mat); }
     m.material = mat;
     m.castShadow = true; m.receiveShadow = true;
   });
@@ -318,6 +339,183 @@ export class Drone extends Enemy {
   dispose() { super.dispose(); this.loop?.stop(); }
 }
 
+/** NEW Tactical Support Enemy: Aegis Shield Drone fitted with Blender hex emitter ring; tethers & shields allies (-45% dmg)! */
+export class AegisDrone extends Enemy {
+  readonly label = 'AEGIS SHIELD DRONE';
+  radius = 3.1;
+  private ringObj: THREE.Object3D;
+  private tether: THREE.Mesh;
+  private vel = new THREE.Vector3();
+  private orbitA = Math.random() * Math.PI * 2;
+  private shielded: Enemy | null = null;
+  private pulseT = 0;
+
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
+    super(g, proj, player, Math.round(115 * hpScale), 340);
+    const m = staticModel(g, 'drone', 5.2, -Math.PI / 2);
+    const addon = enemyAddonPart(g, 'addon_aegis_ring');
+    this.ringObj = addon.root;
+    this.ringObj.position.y = 0.2;
+    m.root.add(this.ringObj);
+    for (const mat of m.mats) mat.color.multiply(new THREE.Color(0x88c8ff));
+    this.root = m.root;
+    this.mats = [...m.mats, ...addon.mats];
+    this.pos.copy(at);
+    this.root.position.copy(this.pos);
+    g.scene.add(this.root);
+
+    this.tether = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.24, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5),
+      new THREE.MeshBasicMaterial({ color: 0x4ee2ff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    );
+    this.tether.visible = false;
+    g.scene.add(this.tether);
+  }
+
+  center(out: THREE.Vector3) { return out.copy(this.pos); }
+
+  private releaseShield() {
+    if (this.shielded) { this.shielded.shieldMul = 1.0; this.shielded = null; }
+    this.tether.visible = false;
+  }
+
+  update(dt: number) {
+    this.tickFlash(dt);
+    if (!this.alive) { this.releaseShield(); return; }
+    this.pulseT += dt;
+    this.ringObj.rotation.y += dt * 2.4;
+
+    // Pick highest-priority nearby ally (Boss > Ironclad > Tank/Mortar > Scout)
+    let best: Enemy | null = null, bestScore = -1;
+    for (const t of this.g.targets) {
+      if (!(t instanceof Enemy) || !t.alive || t === this || t instanceof AegisDrone || !t.countsAsHostile) continue;
+      const d = t.pos.distanceTo(this.pos);
+      if (d > 115) continue;
+      const prio = (t instanceof WalkerMech ? (t.boss ? 100 : t.tier === 'ironclad' ? 80 : 50) : t instanceof HoverTank || t instanceof MortarTank ? 65 : 20) - d * 0.25;
+      if (prio > bestScore) { bestScore = prio; best = t; }
+    }
+    if (this.shielded && this.shielded !== best) this.shielded.shieldMul = 1.0;
+    this.shielded = best;
+
+    if (best) {
+      best.shieldMul = 0.55; // 45% damage reduction until Aegis Drone is destroyed!
+      const bc = best.center(v1);
+      this.orbitA += dt * 0.85;
+      const goal = v2.set(bc.x + Math.cos(this.orbitA) * 14, Math.max(heightAt(bc.x, bc.z) + 12, bc.y + 8), bc.z + Math.sin(this.orbitA) * 14);
+      this.vel.lerp(goal.sub(this.pos).multiplyScalar(1.4), Math.min(1, dt * 3));
+      this.pos.addScaledVector(this.vel, dt);
+      this.root.position.copy(this.pos);
+      this.root.lookAt(bc);
+      this.tether.visible = true;
+      this.tether.position.copy(this.pos);
+      this.tether.lookAt(bc);
+      const pulse = 0.8 + 0.35 * Math.sin(this.pulseT * 12);
+      this.tether.scale.set(pulse, pulse, this.pos.distanceTo(bc));
+    } else {
+      this.tether.visible = false;
+      this.orbitA += dt * 0.65;
+      const pp = this.player.pos;
+      const goal = v2.set(pp.x + Math.cos(this.orbitA) * 42, heightAt(pp.x, pp.z) + 18, pp.z + Math.sin(this.orbitA) * 42);
+      this.vel.lerp(goal.sub(this.pos).multiplyScalar(0.9), Math.min(1, dt * 2.2));
+      this.pos.addScaledVector(this.vel, dt);
+      this.root.position.copy(this.pos);
+    }
+    this.damageFx(dt, this.pos);
+  }
+
+  protected die() {
+    this.releaseShield();
+    this.g.fx.electricArc(this.pos, 16);
+    this.g.fx.explosion(this.pos, 0.75, { debris: 5, ground: false });
+    this.g.fx.ring(this.pos, 22, 0.45, 0x7fe3ff);
+    this.g.audio.play('explosion', { pos: this.pos, volume: 0.85, rate: 1.3, range: 220 });
+    this.dispose();
+  }
+  dispose() { this.releaseShield(); super.dispose(); this.g.scene.remove(this.tether); }
+}
+
+/** NEW Heavy Artillery Enemy: Siege Mortar Tank fitted with Blender twin angled mortar pod; fires telegraphed long-range shells! */
+export class MortarTank extends Enemy {
+  readonly label = 'SIEGE MORTAR TANK';
+  radius = 4.6;
+  private yaw = 0;
+  private vel = new THREE.Vector3();
+  private fireT = rnd(3.2, 4.8);
+  private goal = new THREE.Vector3();
+  private retarget = 0;
+  private bob = Math.random() * 10;
+  private height: number;
+
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
+    super(g, proj, player, Math.round(350 * hpScale), 560);
+    const m = staticModel(g, 'hover_tank', 10.8, Math.PI / 2);
+    for (const mat of m.mats) mat.color.multiply(new THREE.Color(0xb89476));
+    const pod = enemyAddonPart(g, 'addon_mortar_pod');
+    pod.root.position.set(0, m.height * 0.78, -0.4);
+    m.root.add(pod.root);
+    this.root = m.root;
+    this.mats = [...m.mats, ...pod.mats];
+    this.height = m.height + 2.4;
+    this.pos.copy(at);
+    g.scene.add(this.root);
+    this.yaw = Math.atan2(player.pos.x - at.x, player.pos.z - at.z);
+  }
+
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + this.height * 0.48); }
+  critY() { return this.pos.y + this.height * 0.65; }
+
+  update(dt: number) {
+    this.tickFlash(dt);
+    if (!this.alive) return;
+    const pp = this.player.pos;
+    this.retarget -= dt;
+    if (this.retarget <= 0) {
+      this.retarget = rnd(4, 7);
+      const a = Math.atan2(this.pos.x - pp.x, this.pos.z - pp.z) + rnd(-0.6, 0.6);
+      const d = rnd(65, 105);
+      this.goal.set(pp.x + Math.sin(a) * d, 0, pp.z + Math.cos(a) * d);
+    }
+    const to = v1.subVectors(this.goal, this.pos).setY(0);
+    const want = to.length() > 5 ? to.normalize().multiplyScalar(6.5) : v1.set(0, 0, 0);
+    this.vel.lerp(want, Math.min(1, dt * 0.7));
+    this.pos.addScaledVector(this.vel, dt);
+    this.g.level.resolve(this.pos, 5.2, 5);
+    this.bob += dt;
+    this.pos.y = heightAt(this.pos.x, this.pos.z) + 1.5 + Math.sin(this.bob * 1.4) * 0.2;
+    const toP = v2.subVectors(pp, this.pos);
+    this.yaw += THREE.MathUtils.clamp(wrap(Math.atan2(toP.x, toP.z) - this.yaw), -dt * 1.0, dt * 1.0);
+    this.root.position.copy(this.pos);
+    this.root.rotation.set(0, this.yaw, 0);
+    this.damageFx(dt, this.center(new THREE.Vector3()));
+
+    // Twin high-arcing artillery barrage with red ground danger rings!
+    this.fireT -= dt;
+    if (this.fireT <= 0 && this.player.alive && toP.length() < 230) {
+      this.fireT = rnd(5.2, 6.8);
+      for (let i = 0; i < 2; i++) later(() => {
+        if (!this.alive) return;
+        const from = this.pos.clone().setY(this.pos.y + this.height * 0.9);
+        const tgt = this.player.pos.clone().add(this.player.vel.clone().multiplyScalar(0.85)).add(new THREE.Vector3(rnd(-11, 11), 0, rnd(-11, 11)));
+        tgt.y = heightAt(tgt.x, tgt.z);
+        this.g.fx.telegraph(tgt, 10.5, 1.85, 0xff5a20);
+        this.g.fx.muzzle(from, new THREE.Vector3(0, 1, 0), 1.6, 0xffaa44);
+        this.g.audio.play('cannon', { pos: from, volume: 0.9, rate: 0.58, range: 260 });
+        this.proj.missile(from, new THREE.Vector3(rnd(-0.25, 0.25), 1, rnd(-0.25, 0.25)).normalize(), 44, 'enemy', undefined, tgt, 56, 2.8);
+      }, i * 320);
+    }
+  }
+
+  protected die() {
+    const c = this.center(new THREE.Vector3());
+    this.g.fx.explosion(c, 1.55);
+    this.g.audio.play('explosion', { pos: c, volume: 1.3, range: 260 });
+    for (const m of this.mats) m.color.multiplyScalar(0.18);
+    this.root.rotation.z += 0.14;
+    this.root.position.y = heightAt(this.pos.x, this.pos.z) - 0.3;
+    this.g.fx.addFire(c.clone().setY(c.y - 1), 0.95, 45);
+  }
+}
+
 export class HoverTank extends Enemy {
   readonly label = 'RAZORBACK TANK';
   radius = 4.2;
@@ -454,6 +652,24 @@ export class WalkerMech extends Enemy {
     const tint = tier === 'dreadnought' ? 0x865056 : tier === 'ironclad' ? 0xc09888 : undefined;
     const visor = tier === 'dreadnought' ? 0xffb820 : tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
     this.body = new MechBody(asset, height, { tint, visorColor: visor });
+    // Mount custom Blender shoulder Siege Missile Pods on Apex Dreadnought Siegebreaker (aligned to Spine02's +X forward / ±Z lateral rig axes!)
+    if (tier === 'dreadnought') {
+      this.body.root.updateMatrixWorld(true);
+      const ws = new THREE.Vector3();
+      const spine = this.body.bone('Spine02');
+      if (spine) {
+        spine.getWorldScale(ws);
+        const pods = enemyAddonPart(g, 'addon_siege_pods');
+        const b = new THREE.Box3().setFromObject(pods.root);
+        const sz = b.getSize(new THREE.Vector3());
+        const targetW = height * 0.46; // twin shoulder racks flanking the upper torso
+        const s = (targetW / Math.max(sz.x, 1e-4)) / Math.max(ws.x, 1e-4);
+        pods.root.scale.setScalar(s);
+        pods.root.rotation.y = Math.PI * 0.5;
+        pods.root.position.set(-(height * 0.05) / Math.max(ws.x, 1e-4), (height * 0.11) / Math.max(ws.y, 1e-4), 0);
+        spine.add(pods.root);
+      }
+    }
     this.radius = tier === 'dreadnought' ? 7.4 : tier === 'boss' ? 6.5 : tier === 'ironclad' ? 5.2 : 3.8;
     this.root = this.body.root;
     this.walk = tier === 'dreadnought' ? 6.4 : tier === 'boss' ? 6.0 : tier === 'ironclad' ? 6.0 : 7.8;
@@ -518,6 +734,12 @@ export class WalkerMech extends Enemy {
       return;
     } else if (this.maxStagger > 0 && this.stagger > 0) {
       this.stagger = Math.max(0, this.stagger - 28 * dt);
+      // Weakpoint overload visual cue when Stagger >= 65% so players instinctively aim for the head/reactor!
+      if (this.stagger / this.maxStagger >= 0.65 && Math.random() < dt * 6) {
+        const headP = this.body.boneWorld('Head', new THREE.Vector3());
+        this.g.fx.glow.spawn({ pos: headP, life: 0.08, size: 3.4, color: 0x7fe3ff, alpha: 1.8, alphaEnd: 0 });
+        this.g.fx.electricArc(headP, 4);
+      }
     }
     const pp = this.player.pos;
     const toP = v2.subVectors(pp, this.pos).setY(0);
@@ -647,7 +869,10 @@ export class WalkerMech extends Enemy {
         const dir = this.beamAim.clone().sub(from).normalize();
         const dps = this.tier === 'dreadnought' ? 165 : 145;
         const br = this.proj.beam(from, dir, 360, dps * dt, 'enemy', this.tier === 'dreadnought' ? 0xff9a18 : 0xff2818, 1.35, 0.06, `boss-beam-${this.tier}`);
-        if (br.hit) this.g.fx.laserHit(br.end, br.hit.normal, dt, !!br.hit.target?.metal, 0xff2818);
+        if (br.hit) {
+          this.g.fx.laserHit(br.end, br.hit.normal, dt, !!br.hit.target?.metal, 0xff2818);
+          if (!br.hit.target && Math.random() < dt * 16) this.g.fx.decal(br.end, 3.2);
+        }
       } else {
         this.beamCd -= dt;
         if (this.beamCd <= 0 && dist < 210 && this.canSee(this.center(new THREE.Vector3()), aim)) {

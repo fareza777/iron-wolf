@@ -4,7 +4,8 @@ import type { LockInfo, RadarBlip } from '../ui/hud';
 import { repairTripoTexture } from '../world/level';
 
 export interface CockpitState {
-  armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; shutdown: boolean;
+  armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd?: number; shieldCd?: number;
+  weaponLabel?: string; bossStagger?: number; shutdown: boolean;
   lock: LockInfo | null; blips: RadarBlip[]; yaw: number; playerPos: THREE.Vector3; speed: number;
 }
 
@@ -166,12 +167,21 @@ export class Cockpit3D {
         bar(c, 310, 144, 180, 10, s.lock.hpFrac, s.lock.done ? RED : AMBER, 10);
         bar(c, 310, 162, 180, 4, s.lock.progress, CYAN, 20);
       } else { c.fillStyle = 'rgba(127,227,255,0.5)'; c.fillText('NO TARGET', 310, 70); }
-      const wpn: [string, number][] = [['AC/20', s.shutdown ? 1 : 0], ['LRM-12', s.missileCd], ['ER LASER', s.laserCd]];
+      const wpn: [string, number][] = [
+        [s.weaponLabel ?? 'AC/20', s.shutdown ? 1 : 0],
+        ['LRM-12', s.missileCd],
+        ['ER LASER', s.laserCd],
+        ['SHIELD [F]', s.shieldCd ?? 0],
+      ];
       wpn.forEach(([n, cd], i) => {
-        const y = 210 + i * 32;
+        const y = 196 + i * 28;
         c.fillStyle = cd > 0 ? 'rgba(255,181,71,0.5)' : GREEN; c.fillText(n, 310, y);
         c.textAlign = 'right'; c.fillText(cd > 0 ? cd.toFixed(1) : 'RDY', 496, y); c.textAlign = 'left';
       });
+      if (s.bossStagger && s.bossStagger > 0.01) {
+        c.fillStyle = CYAN; c.font = '700 14px Rajdhani, monospace'; c.fillText('BOSS STAGGER', 310, 306);
+        bar(c, 412, 300, 84, 8, s.bossStagger, CYAN, 8);
+      }
       m.end();
     }
     // RIGHT: comms / diagnostics log and reactor waveform

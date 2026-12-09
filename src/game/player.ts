@@ -41,6 +41,11 @@ export class Player implements Damageable {
   private dashT = 0;
   private dashDir = new THREE.Vector3();
   ventCd = 0;
+  shieldCd = 0;
+  shieldT = 0;
+  private shieldMesh!: THREE.Mesh;
+  private shieldMat!: THREE.ShaderMaterial;
+  onShieldBlock?: () => void;
   overdriveT = 0;
   lockTarget: Damageable | null = null;
   lockProgress = 0;
@@ -63,6 +68,27 @@ export class Player implements Damageable {
   constructor(private g: Game, private proj: Projectiles) {
     this.body = new MechBody(g.assets.get('player_mech')!, PLAYER.height, { friendly: true, visorColor: 0x6ee8ff });
     g.scene.add(this.body.root);
+    // Curved directional holographic Aegis Shield (F key): absorbs enemy plasma/thermal beams & cools reactor!
+    this.shieldMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: { value: 0 }, uFlash: { value: 0 } },
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform float uTime; uniform float uFlash; varying vec2 vUv;
+        void main(){
+          float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x) * smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.84, vUv.y);
+          float rim = (1.0 - edge) * smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x) * smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
+          float grid = smoothstep(0.86, 0.98, abs(sin(vUv.x * 28.0))) + smoothstep(0.86, 0.98, abs(sin(vUv.y * 18.0 - uTime * 3.5)));
+          float a = edge * (0.16 + grid * 0.14 + uFlash * 0.45) + rim * 0.72;
+          vec3 col = mix(vec3(0.28, 0.82, 1.0), vec3(0.95, 0.98, 1.0), clamp(uFlash + rim * 0.5, 0.0, 1.0));
+          gl_FragColor = vec4(col, clamp(a, 0.0, 0.9));
+        }`,
+    });
+    this.shieldMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.6, 5.6, 8.6, 18, 1, true, -Math.PI * 0.36, Math.PI * 0.72),
+      this.shieldMat,
+    );
+    this.shieldMesh.visible = false;
+    g.scene.add(this.shieldMesh);
     this.rig = new CameraRig(g.renderer.camera);
     this.rig.blocked = (p) => g.level.inside(p);
     this.body.onFootstep = (p, leg) => this.footstep(p, leg);
@@ -91,7 +117,8 @@ export class Player implements Damageable {
     this.heat = 0; this.shutdown = 0; this.fuel = this.maxFuel;
     this.vel.set(0, 0, 0); this.vy = 0; this.grounded = true;
     this.pos.y = heightAt(this.pos.x, this.pos.z);
-    this.dashCd = 0; this.dashT = 0; this.ventCd = 0;
+    this.dashCd = 0; this.dashT = 0; this.ventCd = 0; this.shieldCd = 0; this.shieldT = 0;
+    this.shieldMesh.visible = false;
     this.missileCd = 0; this.laserCd = 0; this.laserT = 0;
     this.body.endOneShot(0);
     this.body.restoreArmor();
@@ -121,6 +148,18 @@ export class Player implements Damageable {
 
   damage(amount: number, at: THREE.Vector3) {
     if (!this.alive || this.invulnerable) return;
+    // Active Directional Aegis Shield (F): absorbs 90% damage, cools reactor & shaves Dash CD!
+    if (this.shieldT > 0) {
+      const reduced = amount * 0.10;
+      this.armor = Math.max(1, this.armor - reduced);
+      this.heat = Math.max(0, this.heat - 8);
+      this.dashCd = Math.max(0, this.dashCd - 0.45);
+      this.shieldMat.uniforms.uFlash.value = 1.0;
+      this.g.fx.electricArc(at.clone().lerp(this.center(v1), 0.35), 8);
+      this.g.audio.play('ui_beep', { volume: 0.55, rate: 1.75, minGap: 0.08 });
+      this.onShieldBlock?.();
+      return;
+    }
     // Brief glancing mitigation while thruster-dashing
     const finalAmt = this.dashT > 0 ? amount * 0.35 : amount;
     this.armor -= finalAmt;
@@ -261,14 +300,32 @@ export class Player implements Damageable {
       if (inp.down('KeyA')) wish.add(right);
     }
 
-    // --- Thruster Boost Dash (Q) & Coolant Vent (R)
+    // --- Thruster Boost Dash (Q), Coolant Vent (R), & Active Aegis Shield (F)
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.ventCd = Math.max(0, this.ventCd - dt);
+    this.shieldCd = Math.max(0, this.shieldCd - dt);
     if (canAct && inp.hit('KeyQ') && this.dashCd <= 0 && (this.fuel >= PLAYER.dashFuel || this.overdriveT > 0)) {
       this.triggerDash(wish.lengthSq() > 0.01 ? wish : fwd);
     }
     if (this.controllable && this.alive && inp.hit('KeyR') && this.ventCd <= 0 && this.heat > 18) {
       this.triggerCoolantVent();
+    }
+    if (canAct && inp.hit('KeyF') && this.shieldCd <= 0 && this.shieldT <= 0) {
+      this.shieldT = 1.65;
+      this.shieldCd = 9.5;
+      this.shieldMat.uniforms.uFlash.value = 0.8;
+      this.g.audio.play('servo', { volume: 0.85, rate: 1.65 });
+      this.g.fx.ring(this.pos, 16, 0.35, 0x7fe3ff);
+    }
+    if (this.shieldT > 0) {
+      this.shieldT = Math.max(0, this.shieldT - dt);
+      this.shieldMesh.visible = true;
+      this.shieldMesh.position.set(this.pos.x, this.pos.y + this.body.height * 0.58, this.pos.z);
+      this.shieldMesh.rotation.y = this.rig.yaw;
+      this.shieldMat.uniforms.uTime.value = performance.now() * 0.001;
+      this.shieldMat.uniforms.uFlash.value = Math.max(0, this.shieldMat.uniforms.uFlash.value - dt * 4.5);
+    } else {
+      this.shieldMesh.visible = false;
     }
 
     const sprint = canAct && inp.down('ShiftLeft') && (this.heat < 88 || this.overdriveT > 0);
@@ -500,6 +557,7 @@ export class Player implements Damageable {
         this.proj.shell(from.clone().addScaledVector(dir, 1.5), dir.multiplyScalar(225), pelletDmg, 'player', this.overcharged ? 0xff8030 : 0xffbe55, 0.34, 1.15);
       }
       g.fx.muzzle(from.clone().addScaledVector(baseDir, 1.3), baseDir, 1.65, 0xffaa44);
+      this.ejectCasing(from, baseDir, 3);
       this.body.rig.kick(0, 1.05);
       g.audio.play('cannon', { volume: 0.72, rate: 0.82 });
       g.fx.shake = Math.max(g.fx.shake, this.rig.cockpit ? 0.3 : 0.19);
@@ -517,12 +575,25 @@ export class Player implements Damageable {
     const dmg = w.damage * g.mods.cannonDmg * oc;
     this.proj.shell(from.clone().addScaledVector(dir, 1.5), dir.clone().multiplyScalar(w.speed), dmg, 'player', this.overcharged ? 0xff9f45 : 0xffd27a);
     g.fx.muzzle(from.clone().addScaledVector(dir, 1.2), dir, 1.2);
+    this.ejectCasing(from, dir, 1);
     this.body.rig.kick(0, 0.7);
     g.audio.play('cannon', { volume: 0.55 });
     g.fx.shake = Math.max(g.fx.shake, this.rig.cockpit ? 0.2 : 0.12);
     this.rig.fovKick = Math.min(this.rig.fovKick + 0.4, 2);
     if (this.overdriveT <= 0) this.heat += w.heat;
     g.stats.shots++;
+  }
+
+  /** Ejects metallic brass shell casings rightward from the AC/20 or Flak breech for tactile mechanical juice. */
+  private ejectCasing(from: THREE.Vector3, dir: THREE.Vector3, count = 1) {
+    const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    for (let i = 0; i < count; i++) {
+      this.g.fx.sparks.spawn({
+        pos: from.clone().addScaledVector(dir, -1.0).addScaledVector(right, 0.5),
+        vel: right.clone().multiplyScalar(6 + Math.random() * 5).add(new THREE.Vector3(0, 4 + Math.random() * 3, 0)).addScaledVector(this.vel, 0.5),
+        life: 0.55, size: 0.16, color: 0xffe08a, colorEnd: 0xa87a28, alpha: 1.5, alphaEnd: 0, gravity: 24, stretch: 0.025,
+      });
+    }
   }
 
   private fireMissiles() {

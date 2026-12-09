@@ -161,7 +161,7 @@ export function createTerrain(assets: Assets) {
         float tHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float tNoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
           return mix(mix(tHash(i),tHash(i+vec2(1,0)),f.x), mix(tHash(i+vec2(0,1)),tHash(i+vec2(1,1)),f.x), f.y); }
-        vec3 tW; float tWet;`)
+        vec3 tW; float tWet; float tMagma;`)
       .replace('#include <map_fragment>', `
         float n1 = tNoise(vTWorld.xz * 0.14) * 0.6 + tNoise(vTWorld.xz * 0.55) * 0.4;
         vec2 uvR = vTUv; vec2 uvM = vTUv * 1.25 + 0.37; vec2 uvA = vTUv * 0.75;
@@ -196,11 +196,32 @@ export function createTerrain(assets: Assets) {
         float slope = 1.0 - clamp(normalize(vNormal).y, 0.0, 1.0);
         float strata = 0.85 + 0.15 * sin(vTWorld.y * 0.85 + tNoise(vTWorld.xz * 0.04) * 6.0);
         tCol *= mix(1.0, 0.52 * strata, smoothstep(0.08, 0.34, slope));
-        // Wet oil / rain-slicked puddle patches on asphalt and low mud depressions -> crisp specular reflections!
+
+        // 4 DISTINCT BIOME GROUND PROFILES (zero extra textures — pure world-space blending!)
+        float bAq  = 1.0 - smoothstep(55.0, 130.0, length(vTWorld.xz - vec2(-175.0, -175.0))); // Ch3 West Aquifer: flooded slate-teal basin
+        float bCan = 1.0 - smoothstep(52.0, 125.0, length(vTWorld.xz - vec2(-230.0,  -20.0))); // Ch4 Viaduct: terracotta red canyon sandstone
+        float bAsh = 1.0 - smoothstep(52.0, 120.0, length(vTWorld.xz - vec2(-165.0,  165.0))); // Ch4 Fuel Depot: charred soot & oil earth
+        float bRea = 1.0 - smoothstep(55.0, 125.0, length(vTWorld.xz - vec2( 205.0, -145.0))); // Ch5 Reactor Yard: dark storm steel-slate
+        float bCit = 1.0 - smoothstep(65.0, 145.0, length(vTWorld.xz - vec2( 245.0, -275.0))); // Ch5 Dominion Citadel: volcanic obsidian basalt
+        tCol = mix(tCol, tCol * vec3(0.56, 0.72, 0.82), bAq * 0.88);
+        tCol = mix(tCol, tCol * vec3(1.26, 0.74, 0.48), bCan * 0.88);
+        tCol = mix(tCol, tCol * vec3(0.46, 0.43, 0.41), bAsh * 0.85);
+        tCol = mix(tCol, tCol * vec3(0.48, 0.52, 0.68), bRea * 0.80);
+        tCol = mix(tCol, tCol * vec3(0.36, 0.34, 0.40), bCit * 0.90);
+
+        // Wet oil / rain-slicked puddles + wide reflective standing water in West Aquifer Basin!
         float puddleNoise = tNoise(vTWorld.xz * 0.085) * 0.65 + tNoise(vTWorld.xz * 0.24) * 0.35;
-        tWet = smoothstep(0.61, 0.73, puddleNoise) * clamp(tW.z * 1.15 + tW.y * 0.55, 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.18, slope));
-        tCol *= mix(1.0, 0.58, tWet);
+        float baseWet = smoothstep(0.61, 0.73, puddleNoise) * clamp(tW.z * 1.15 + tW.y * 0.55 + bAsh * 0.65, 0.0, 1.0);
+        float aquiferWater = smoothstep(0.42, 0.62, puddleNoise) * bAq * 0.95;
+        tWet = clamp(max(baseWet, aquiferWater), 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.20, slope));
+        tCol = mix(tCol, mix(tCol * 0.56, vec3(0.10, 0.18, 0.24), bAq * 0.65), tWet);
+
+        // Subtle glowing volcanic magma cracks strictly on Dominion Citadel basalt bedrock
+        float crackN = abs(tNoise(vTWorld.xz * 0.095) - 0.5) + abs(tNoise(vTWorld.xz * 0.23 + 4.1) - 0.5) * 0.45;
+        tMagma = (1.0 - smoothstep(0.015, 0.055, crackN)) * bCit * (1.0 - tW.z) * (1.0 - smoothstep(0.15, 0.4, slope));
         diffuseColor.rgb *= tCol;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.45, 0.26, 0.06) * tMagma * 0.9;`)
       .replace('#include <roughnessmap_fragment>', `
         vec3 tArm = texture2D(tRockArm, uvR).rgb * tW.x;
         if (tW.y > 0.01) tArm += texture2D(tMudArm, uvM).rgb * tW.y;

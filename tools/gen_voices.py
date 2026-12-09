@@ -27,27 +27,25 @@ req = urllib.request.Request(
 with urllib.request.urlopen(req, timeout=20) as r:
     voices = json.loads(r.read().decode("utf-8")).get("voices", [])
 
-def pick_voice(preferred_names, gender_hint):
+def pick_voice(preferred_names, gender_hint, exclude=()):
     for pref in preferred_names:
         for v in voices:
+            if v["voice_id"] in exclude: continue
             if pref.lower() in v.get("name", "").lower():
                 return v["voice_id"], v["name"]
     for v in voices:
+        if v["voice_id"] in exclude: continue
         lbl = json.dumps(v.get("labels", {})).lower()
         if gender_hint in lbl:
             return v["voice_id"], v["name"]
     return voices[0]["voice_id"], voices[0]["name"]
 
-v_hask, n_hask = pick_voice(["Adam", "Bill", "George", "Brian", "Arnold"], "male")
-v_mara, n_mara = pick_voice(["Rachel", "Sarah", "Jessica", "Alice", "Charlotte"], "female")
-v_varn, n_varn = pick_voice(["Callum", "Clyde", "Daniel", "Marcus", "Antoni"], "male")
-if v_varn == v_hask and len(voices) > 2:
-    for v in voices:
-        if v["voice_id"] not in (v_hask, v_mara):
-            v_varn, n_varn = v["voice_id"], v["name"]
-            break
+v_hask, n_hask = pick_voice(["Adam", "Bill", "George", "Brian"], "male")
+v_mara, n_mara = pick_voice(["Rachel", "Sarah", "Jessica", "Alice", "Charlotte"], "female", exclude=(v_hask,))
+v_varn, n_varn = pick_voice(["Callum", "Clyde", "Charlie", "Harry"], "male", exclude=(v_hask, v_mara))
+v_korr, n_korr = pick_voice(["Daniel", "George", "Bill", "Brian", "Eric", "Roger", "Chris"], "male", exclude=(v_hask, v_mara, v_varn))
 
-print(f"Selected voices -> HASK: {n_hask}, MARA: {n_mara}, VARN: {n_varn}")
+print(f"Selected voices -> HASK: {n_hask}, MARA: {n_mara}, VARN: {n_varn}, KORR: {n_korr}")
 
 LINES = [
     ("v_intro", v_hask, "Seventh Lance is gone, Mara. Kessel Refinery falls tonight unless you hold it. Hot-drop live!"),
@@ -66,18 +64,25 @@ LINES = [
     ("v_win_mara", v_mara, "Then send me a hundred more targets."),
     # Chapter 2: Iron Tide (Sectors 6-10)
     ("v_s6_start", v_hask, "Warlord is scrap, but General Korr just seized the West Aquifer Basin! Wreck all three pressure pumps before they poison Kessel's water!"),
-    ("v_s7_viaduct", v_varn, "Varn was reckless. Let us see how your relic handles my hunter pack in the Shattered Viaduct."),
+    ("v_s7_viaduct", v_korr, "Varn was reckless. Let us see how your relic handles my hunter pack in the Shattered Viaduct."),
     ("v_s8_depot", v_hask, "Push into the Ashen Fuel Depot, Mara! Detonate all four fuel silos — starve their drop fleet!"),
     ("v_s9_reactor", v_hask, "Long Night is back on approach, but Korr's anti-air grid has the sky locked! Destroy those three shield nodes!"),
     ("v_s9_mara", v_mara, "Shield grid is down. Drop the resupply — I am heading for the Citadel."),
-    ("v_s10_korr", v_varn, "You burned my relays, my pumps, and my fuel. Now face Siegebreaker at the Dominion Citadel!"),
-    ("v_s10_p2", v_varn, "Full reactor output! Tear Wolf-One apart!"),
+    ("v_s10_korr", v_korr, "You burned my relays, my pumps, and my fuel. Now face Siegebreaker at the Dominion Citadel!"),
+    ("v_s10_p2", v_korr, "Full reactor output! Tear Wolf-One apart!"),
     ("v_s10_win", v_hask, "Siegebreaker is down! All ten sectors of Kessel are free! Outstanding work, Captain Mara!"),
+    # Extra Mara <-> Hask story banter lines across Chapters 1-5
+    ("v_mara_s1", v_mara, "I see Wolf-Four. Rest easy, Davin. I have the highway."),
+    ("v_mara_s3", v_mara, "Watch the shield drones, Hask — taking them out first."),
+    ("v_mara_s6", v_mara, "Flooded canyon ahead. I will drop Korr's pumps myself."),
+    ("v_mara_s8", v_mara, "Four fuel silos, one match. Stand back, Command."),
+    ("v_hask_s10", v_hask, "Dominion Citadel ahead, Mara. Use Aegis Shield on F when Siegebreaker fires its thermal beam!"),
 ]
 
+FORCE_REGEN = {"v_s7_viaduct", "v_s10_korr", "v_s10_p2"}
 for key, vid, text in LINES:
     out_path = OUT / f"{key}.mp3"
-    if out_path.exists() and out_path.stat().st_size > 2000:
+    if key not in FORCE_REGEN and out_path.exists() and out_path.stat().st_size > 2000:
         print(f"skip {key} (exists)")
         continue
     payload = json.dumps({

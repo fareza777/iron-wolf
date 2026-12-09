@@ -16,10 +16,11 @@ import { Cockpit3D } from './game/cockpit';
 import { defaultMods, freshStats, type Game, type GameMode, type PrimaryWeaponId } from './game/context';
 import type { FieldUpgrade } from './game/upgrades';
 import { loadHangar, saveHangar, applyHangarToMods, paintTint, WEAPONS as H_WEAPONS, PAINTS, HANGAR_UPGRADES } from './game/hangar';
+import { loadMedals, saveMedals, unlockMedal, MEDALS } from './game/medals';
 import { WORLD } from './config';
 import { crazy } from './platform';
 import { Autopilot } from './game/autopilot';
-import { Drone, Enemy, HoverTank, LaserTurret, RelayBeacon, WalkerMech } from './game/enemies';
+import { AegisDrone, Drone, Enemy, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './game/enemies';
 import { tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -30,11 +31,11 @@ function loadCareer(): Career {
   catch { return { bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0, maxStage: 0 }; }
 }
 const CHAPTERS = [
-  { ch: 1, stage: 0, name: 'CHAPTER 1 · HIGHWAY BREACH', zones: 'Highway 9 Overpass & East Rail Yard · 3 Relays' },
-  { ch: 2, stage: 2, name: 'CHAPTER 2 · REFINERY SIEGE', zones: 'Kessel Refinery & Scorched Approach · Mini-Boss: Ironclad' },
-  { ch: 3, stage: 4, name: 'CHAPTER 3 · THE WARLORD', zones: 'Comms Plaza & West Aquifer Basin · Boss: Warlord Varn' },
-  { ch: 4, stage: 6, name: 'CHAPTER 4 · SCORCHED FRONT', zones: 'Shattered Viaduct & Ashen Fuel Depot · Ironclad Enforcer' },
-  { ch: 5, stage: 8, name: 'CHAPTER 5 · DOMINION CITADEL', zones: 'Sunken Reactor Yard & Citadel · Final Boss: Siegebreaker' },
+  { ch: 1, stage: 0, name: 'CHAPTER 1 · HIGHWAY BREACH', zones: 'Ruined Megacity · Highway 9 & East Rail Yard · 3 Relays' },
+  { ch: 2, stage: 2, name: 'CHAPTER 2 · REFINERY SIEGE', zones: 'Industrial Core · Refinery & Scorched Approach · Ironclad & Mortar Tank' },
+  { ch: 3, stage: 4, name: 'CHAPTER 3 · WARLORD & AQUIFER', zones: 'Flooded Canyon Biome · Comms Plaza & West Aquifer Dam · Warlord Varn' },
+  { ch: 4, stage: 6, name: 'CHAPTER 4 · RED CANYON & DEPOT', zones: 'Red Sandstone & Ash Biomes · Shattered Viaduct & Fuel Depot · Ironclad Enforcer' },
+  { ch: 5, stage: 8, name: 'CHAPTER 5 · DOMINION CITADEL', zones: 'Volcanic Storm Fortress · Reactor Yard & Citadel · Final Boss: Siegebreaker' },
 ];
 const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 function saveCareer(c: Career) {
@@ -122,11 +123,26 @@ async function boot() {
   };
   const proj = new Projectiles(g);
   const hangar = loadHangar();
+  const medals = loadMedals();
   const addScrap = (amt: number) => {
     hangar.scrap += amt;
     saveHangar(hangar);
     const ts = $('title-scrap');
     if (ts) ts.textContent = `${hangar.scrap.toLocaleString()} SCRAP`;
+  };
+  let medalToastTimer: ReturnType<typeof setTimeout> | null = null;
+  const awardMedal = (id: string) => {
+    const spec = unlockMedal(medals, id);
+    if (!spec) return;
+    addScrap(spec.scrap);
+    audio.play('ui_beep', { volume: 0.8, rate: 1.55 });
+    const el = $('medal-toast');
+    if (el) {
+      el.innerHTML = `<b>MEDAL UNLOCKED</b> ${spec.name} <em>+${spec.scrap} SCRAP</em>`;
+      el.classList.remove('hidden');
+      if (medalToastTimer) clearTimeout(medalToastTimer);
+      medalToastTimer = setTimeout(() => el.classList.add('hidden'), 3600);
+    }
   };
   hud.onRadioVoice = (voiceId) => audio.playVoice(voiceId);
 
@@ -151,11 +167,15 @@ async function boot() {
     const isStag = target instanceof WalkerMech && target.staggeredT > 0;
     hud.pushDamageNumber(target, pos, dmg, isStag ? 'stagger' : kind);
   };
-  g.onCrit = () => { g.stats.score += 45; };
+  g.onCrit = () => {
+    g.stats.score += 45;
+    if (g.stats.crits >= 25) awardMedal('sharpshooter');
+  };
   g.onKill = (name, boss, baseScore = 200) => {
     g.stats.combo++;
     g.stats.comboTimer = 5.5;
     if (g.stats.combo > g.stats.maxCombo) g.stats.maxCombo = g.stats.combo;
+    if (g.stats.combo >= 10) awardMedal('combo_king');
     const pts = Math.round(baseScore * (1 + Math.min(4, (g.stats.combo - 1) * 0.25)));
     g.stats.score += pts;
     addScrap(boss ? 120 : 25);
@@ -166,7 +186,22 @@ async function boot() {
     fx.shake = Math.min(1.2, fx.shake + 0.25);
   };
   player.onDamaged = (a, rel) => hud.damage(a, rel);
+  player.onShieldBlock = () => {
+    medals.shieldBlocks++;
+    saveMedals(medals);
+    if (medals.shieldBlocks >= 5) awardMedal('aegis_master');
+  };
   const mission = new Mission(g, player, proj);
+  mission.collectedBoxes = medals.blackBoxes;
+  mission.onMedalEvent = (id) => awardMedal(id);
+  mission.onBlackBox = (zoneIdx) => {
+    if (!medals.blackBoxes.includes(zoneIdx)) {
+      medals.blackBoxes.push(zoneIdx);
+      saveMedals(medals);
+      addScrap(100);
+      if (medals.blackBoxes.length >= 5) awardMedal('blackbox_hunter');
+    }
+  };
   mission.onSectorClear = (bonus) => {
     addScrap(bonus);
     const c = loadCareer();
@@ -261,6 +296,18 @@ async function boot() {
         renderHangar();
       });
       pBox.appendChild(b);
+    }
+    const mBox = $('hgr-medals');
+    if (mBox) {
+      mBox.innerHTML = '';
+      for (const m of MEDALS) {
+        const got = medals.unlocked.includes(m.id);
+        const div = document.createElement('div');
+        div.className = 'hgr-item' + (got ? ' active' : '');
+        div.style.cursor = 'default';
+        div.innerHTML = `<div class="hgr-item-top"><span>${m.name}</span><span class="hgr-tag" style="color:${got ? '#4bff9e' : '#ffb547'}">${got ? 'EARNED' : `+${m.scrap} SCRAP`}</span></div><div class="hgr-item-desc">${m.desc}</div>`;
+        mBox.appendChild(div);
+      }
     }
   };
   $('btn-hangar').addEventListener('click', () => { audio.resume(); renderHangar(); $('hangar').classList.remove('hidden'); });
@@ -373,6 +420,8 @@ async function boot() {
   // Unified 5-Chapter Campaign Selector (QA mode auto-deploys Chapter 1 for zero-click automation)
   const openChapters = () => {
     const c = loadCareer();
+    const bbEl = $('ch-bb-count');
+    if (bbEl) bbEl.textContent = `${medals.blackBoxes.length}/10 LOGS`;
     const list = $('ch-list');
     list.innerHTML = '';
     const nextStage = Math.min(8, Math.floor(c.maxStage / 2) * 2);
@@ -591,14 +640,15 @@ async function boot() {
       const blips: RadarBlip[] = [];
       for (const e of mission.enemies) {
         if (!e.alive || !e.countsAsHostile) continue;
-        const kind: RadarBlip['kind'] = e instanceof Drone ? 'drone'
-          : e instanceof HoverTank ? 'tank'
-            : e instanceof RelayBeacon ? 'relay'
-              : e instanceof LaserTurret ? 'turret'
-                : (e instanceof WalkerMech && e.tier !== 'scout') ? 'boss' : 'scout';
+        const kind: RadarBlip['kind'] = e instanceof AegisDrone ? 'overdrive'
+          : e instanceof Drone ? 'drone'
+            : (e instanceof HoverTank || e instanceof MortarTank) ? 'tank'
+              : e instanceof RelayBeacon ? 'relay'
+                : e instanceof LaserTurret ? 'turret'
+                  : (e instanceof WalkerMech && e.tier !== 'scout') ? 'boss' : 'scout';
         blips.push({ x: e.pos.x, z: e.pos.z, kind });
       }
-      for (const r of mission.repairs) blips.push({ x: r.pos.x, z: r.pos.z, kind: r.kind });
+      for (const r of mission.repairs) blips.push({ x: r.pos.x, z: r.pos.z, kind: r.kind === 'blackbox' ? 'overdrive' : r.kind });
       let lock: LockInfo | null = null;
       if (player.lockTarget && player.lockTarget.alive) {
         const lt = player.lockTarget as Enemy;
@@ -608,6 +658,9 @@ async function boot() {
       cockpit3D.update(rawDt, input.mouseDX, {
         armor: player.armor / player.maxArmor, heat: player.heat, fuel: player.fuel / player.maxFuel,
         missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd),
+        dashCd: Math.max(0, player.dashCd), shieldCd: Math.max(0, player.shieldCd),
+        weaponLabel: player.primaryWeapon === 'railrifle' ? 'HV RAIL' : player.primaryWeapon === 'flak' ? 'M-6 FLAK' : 'AC/20',
+        bossStagger: mission.boss?.alive ? mission.boss.staggerFrac : 0,
         shutdown: player.shutdown > 0, lock, blips, yaw: player.rig.yaw, playerPos: player.pos,
         speed: Math.hypot(player.vel.x, player.vel.z),
       });
@@ -615,6 +668,7 @@ async function boot() {
         armor: player.armor / player.maxArmor, heat: player.heat, fuel: player.fuel / player.maxFuel,
         missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd),
         dashCd: Math.max(0, player.dashCd), ventCd: Math.max(0, player.ventCd),
+        shieldCd: Math.max(0, player.shieldCd), shieldActive: player.shieldT > 0,
         shutdown: player.shutdown > 0, overcharged: player.overcharged,
         score: g.stats.score, combo: g.stats.combo,
         yaw: player.rig.yaw, legYaw: player.legYaw, camera: renderer.camera, playerPos: player.pos, lock, blips, onTarget: player.aimAssist,

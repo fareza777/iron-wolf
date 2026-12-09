@@ -103,20 +103,24 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
   };
 }
 
-/** Procedural Blender city kit (models/buildings.glb) + studio canyon/street kit (models/world_kit.glb). */
+/** Procedural Blender city kit (models/buildings.glb), studio kit (world_kit.glb), and 4-biome landmark kit (biome_kit.glb). */
 export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c', 'bld_block_c', 'bld_shops'] as const;
 export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass', 'lm_hall'] as const;
 export const WORLD_KIT = ['cliff_mesa_a', 'cliff_mesa_b', 'pylon_tower', 'gantry_sign', 'crane_wreck', 'barricade_hedge'] as const;
-export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number] | (typeof WORLD_KIT)[number];
+export const BIOME_KIT = ['bio_aquifer_dam', 'bio_pipe_arch', 'bio_canyon_arch', 'bio_silo_cluster', 'bio_reactor_core', 'bio_citadel_wall', 'bio_basalt_spire'] as const;
+export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number] | (typeof WORLD_KIT)[number] | (typeof BIOME_KIT)[number];
 export type PropName = ModelName | KitName;
 const isBuildingKit = (n: PropName) => (KIT as readonly string[]).includes(n) || (LANDMARKS as readonly string[]).includes(n);
 const isWorldKit = (n: PropName) => (WORLD_KIT as readonly string[]).includes(n);
-const isKit = (n: PropName): n is KitName => isBuildingKit(n) || isWorldKit(n);
-/** Building & world-kit footprints (x, z) in real metres. */
+const isBiomeKit = (n: PropName) => (BIOME_KIT as readonly string[]).includes(n);
+const isKit = (n: PropName): n is KitName => isBuildingKit(n) || isWorldKit(n) || isBiomeKit(n);
+/** Building, world-kit & biome-kit footprints (x, z) in real metres. */
 const KIT_FOOT: Record<KitName, [number, number]> = {
   bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4], bld_block_c: [16.5, 16], bld_shops: [32, 10], lm_hall: [48, 26],
   lm_spire: [30, 30], lm_tank: [19, 19], lm_tank_broken: [19, 19], lm_piperack: [44, 5.2], lm_overpass: [120, 14],
   cliff_mesa_a: [52, 34], cliff_mesa_b: [42, 38], pylon_tower: [10, 10], gantry_sign: [28, 3], crane_wreck: [14, 24], barricade_hedge: [3.2, 3.2],
+  bio_aquifer_dam: [44, 15], bio_pipe_arch: [39, 7], bio_canyon_arch: [36, 12], bio_silo_cluster: [25, 19],
+  bio_reactor_core: [18, 18], bio_citadel_wall: [40, 14], bio_basalt_spire: [14, 14],
 };
 
 const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?: number; shadow?: boolean }>> = {
@@ -144,6 +148,13 @@ const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?:
   gantry_sign: { size: 1, sink: 0.3, shadow: true },
   crane_wreck: { size: 1, sink: 0.4, shadow: true },
   barricade_hedge: { size: 1, sink: 0.15, shadow: false },
+  bio_aquifer_dam: { size: 1, sink: 0.6, shadow: true },
+  bio_pipe_arch: { size: 1, sink: 0.4, shadow: true },
+  bio_canyon_arch: { size: 1, sink: 1.2, shadow: true },
+  bio_silo_cluster: { size: 1, sink: 0.4, shadow: true },
+  bio_reactor_core: { size: 1, sink: 0.5, shadow: true },
+  bio_citadel_wall: { size: 1, sink: 0.8, shadow: true },
+  bio_basalt_spire: { size: 1, sink: 1.6, shadow: true },
 };
 
 const PALETTES: Partial<Record<PropName, number[]>> = {
@@ -206,7 +217,9 @@ export class Level {
       ? this.assets.get('buildings')?.scene.getObjectByName(name)
       : isWorldKit(name)
         ? this.assets.get('world_kit')?.scene.getObjectByName(name)
-        : this.assets.get(name as ModelName)?.scene;
+        : isBiomeKit(name)
+          ? this.assets.get('biome_kit')?.scene.getObjectByName(name)
+          : this.assets.get(name as ModelName)?.scene;
     if (!root) return undefined;
     root.updateMatrixWorld(true);
     const meshes: THREE.Mesh[] = [];
@@ -271,8 +284,12 @@ export class Level {
       for (const part of m.meshes) {
         const srcMat = (part.material as THREE.MeshStandardMaterial).clone();
         if (m.kit) {
-          srcMat.envMapIntensity = /dark/.test(srcMat.name) ? 0.9 : 0.5;
-          repairTripoTexture(srcMat, 'city', true);
+          if (/glow/.test(srcMat.name)) {
+            srcMat.emissiveIntensity = 1.6;
+          } else {
+            srcMat.envMapIntensity = /dark|obsidian|blue_stl/.test(srcMat.name) ? 0.9 : 0.55;
+            repairTripoTexture(srcMat, 'city', true);
+          }
         } else {
           srcMat.envMapIntensity = 0.55;
           srcMat.metalness = Math.min(srcMat.metalness, 0.35);
@@ -522,76 +539,85 @@ export class Level {
     back.forEach(([x, z], i) => this.placeBlock(x, z, i * 1.7, i + 3));
 
     // =========================================================================
-    // CHAPTER 2: IRON TIDE — 5 BRAND-NEW LOCATIONS (SECTORS 6–10)
+    // DISTINCT BIOME ZONES — CHAPTERS 3–5 (SECTORS 6–10) WITH BESPOKE BLENDER LANDMARKS
     // =========================================================================
 
-    // --- SECTOR 6: WEST AQUIFER BASIN (-175, -175) ---
-    this.place('lm_spire', -222, -212, 0.6);
-    this.place('lm_spire', -142, -238, 1.8);
-    this.place('lm_hall', -236, -150, 1.5);
-    this.place('lm_hall', -126, -135, -1.2);
+    // --- BIOME 2 · SECTOR 6: WEST AQUIFER BASIN (-175, -175) — Flooded Hydroelectric Canyon ---
+    // Twin colossal hydroelectric cooling dam walls + overhead pipeline gantry arches + water spires
+    this.place('bio_aquifer_dam', -176, -242, 0.05, 1.15);
+    this.place('bio_aquifer_dam', -238, -176, Math.PI * 0.52, 1.05);
+    this.place('bio_pipe_arch', -144, -178, Math.PI * 0.5, 1.0, false); // walk right underneath!
+    this.place('bio_pipe_arch', -178, -140, 0.08, 1.0, false);
+    this.place('lm_spire', -222, -218, 0.6);
+    this.place('lm_spire', -132, -238, 1.8);
     for (const [n, x, z, yaw] of [
-      ['lm_tank', -198, -142, 0.2], ['lm_tank_broken', -154, -206, 1.1],
-      ['lm_tank', -216, -184, 2.0], ['lm_piperack', -182, -214, 0.4],
+      ['lm_tank', -216, -138, 0.2], ['lm_tank_broken', -142, -212, 1.1],
+      ['lm_piperack', -196, -218, 0.3],
     ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
     this.place('container', -156, -158, 0.5); this.place('container', -194, -188, -0.7);
     this.place('tank_wreck', -164, -196, 1.2); this.place('mech_wreck', -192, -156, -0.4);
-    this.place('sandbags', -176, -150, 0.1); this.place('wrecked_car', -142, -178, 0.9);
-    this.addWindBanner(-152, -162, 16, 0.4, 0x621814, 0x1c181a);
+    this.place('sandbags', -176, -150, 0.1);
+    this.addWindBanner(-152, -162, 16, 0.4, 0x1e4c62, 0x7fe3ff);
 
-    // --- SECTOR 7: SHATTERED VIADUCT (-230, -20) ---
-    this.addOverpass(-230, -52);
-    this.place('highway_ruin', -252, 22, 0.85, 1.15);
+    // --- BIOME 3A · SECTOR 7: SHATTERED VIADUCT (-230, -20) — Terracotta Red Sandstone Canyon ---
+    // Monumental fractured sandstone canyon rock arches + collapsed highway girders (zero generic city blocks!)
+    this.place('bio_canyon_arch', -230, -54, 0.08, 1.2, false);
+    this.place('bio_canyon_arch', -234, 24, -0.14, 1.15, false);
+    this.place('bio_canyon_arch', -276, -14, Math.PI * 0.48, 1.1, false);
+    this.place('bio_canyon_arch', -184, -18, -Math.PI * 0.46, 1.05, false);
+    this.place('highway_ruin', -254, 26, 0.85, 1.15);
     this.place('highway_ruin', -198, -8, -1.9, 1.1);
-    this.place('bld_tower_c', -282, -24, 1.55);
-    this.place('bld_block_a', -276, 36, 1.4);
-    this.place('bld_block_c', -176, -62, -1.6);
     this.place('container', -218, -28, 0.2); this.place('container', -244, -6, 1.3);
     this.place('container', -222, 16, -0.5); this.place('tank_wreck', -246, -34, 2.1);
     this.place('mech_wreck', -208, 4, -1.2); this.place('jersey_barrier', -232, 28, 0.1);
-    this.place('wrecked_car', -224, -42, 0.4); this.place('wrecked_car', -236, 12, -0.9);
 
-    // --- SECTOR 8: ASHEN FUEL DEPOT (-165, 165) ---
-    this.place('lm_hall', -228, 178, 1.55);
-    this.place('lm_hall', -162, 228, 0.05);
-    for (const [n, x, z, yaw] of [
-      ['lm_tank', -194, 134, 0], ['lm_tank', -144, 136, 0.5],
-      ['lm_tank_broken', -196, 194, 1.4], ['lm_tank', -132, 198, 2.1],
-      ['lm_piperack', -168, 132, 0.05], ['lm_piperack', -198, 164, 1.55],
-    ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
-    this.place('bld_block_b', -234, 122, 1.1);
-    this.place('bld_shops', -112, 212, -0.8);
+    // --- BIOME 3B · SECTOR 8: ASHEN FUEL DEPOT (-165, 165) — Charred Cryo-Sphere Refinery ---
+    // 3 colossal pressurized twin-sphere cryo-refinery silo clusters + overhead fuel pipe arches
+    this.place('bio_silo_cluster', -210, 146, 0.45, 1.1);
+    this.place('bio_silo_cluster', -126, 198, -0.8, 1.1);
+    this.place('bio_silo_cluster', -204, 212, 1.65, 1.05);
+    this.place('bio_pipe_arch', -164, 134, 0.05, 1.05, false);
+    this.place('bio_pipe_arch', -132, 166, Math.PI * 0.5, 1.0, false);
+    this.place('lm_hall', -232, 178, 1.55);
+    this.place('lm_tank_broken', -154, 224, 1.4);
     this.place('container', -154, 162, 0.3); this.place('container', -182, 174, -0.4);
     this.place('tank_wreck', -148, 184, 1.8); this.place('mech_wreck', -186, 148, 0.5);
     this.addWindBanner(-144, 152, 16, -0.6, 0x621814, 0x1c181a);
 
-    // --- SECTOR 9: SUNKEN REACTOR YARD (205, -145) ---
-    this.addCommsTower(258, -124, 52);
-    this.addCommsTower(182, -196, 48);
-    this.place('lm_hall', 262, -172, -1.5);
-    this.place('lm_hall', 152, -138, 1.55);
-    this.place('lm_piperack', 208, -104, 0.1);
-    this.place('lm_tank', 246, -98, 0.6);
-    this.place('bld_tower_c', 266, -78, -1.4);
+    // --- BIOME 4A · SECTOR 9: SUNKEN REACTOR YARD (205, -145) — Dominion Storm Power Grid ---
+    // 4 towering hexagonal violet-cyan plasma capacitor spires + fortified walls
+    this.place('bio_reactor_core', 168, -124, 0.3, 1.05);
+    this.place('bio_reactor_core', 244, -126, 1.1, 1.05);
+    this.place('bio_reactor_core', 176, -184, 2.2, 1.1);
+    this.place('bio_reactor_core', 248, -182, -0.6, 1.1);
+    this.place('bio_citadel_wall', 268, -152, -Math.PI * 0.5, 0.95);
+    this.place('bio_pipe_arch', 206, -108, 0.05, 1.05, false);
+    this.addCommsTower(258, -110, 52);
+    this.addCommsTower(164, -196, 48);
     this.place('container', 190, -134, 0.4); this.place('container', 224, -156, -0.6);
     this.place('container', 202, -168, 1.2); this.place('tank_wreck', 228, -122, 2.4);
     this.place('mech_wreck', 184, -162, -0.8); this.place('sandbags', 206, -124, 0.1);
     this.addWindBanner(186, -124, 17, 0.4, 0x621814, 0x1c181a);
     this.addWindBanner(234, -168, 17, -0.4, 0x621814, 0x1c181a);
 
-    // --- SECTOR 10: DOMINION CITADEL — FINAL BOSS ARENA (245, -275) ---
-    this.place('lm_spire', 302, -318, 0.5);
-    this.place('lm_spire', 186, -334, 2.1);
-    this.addCommsTower(245, -348, 64);
-    this.place('lm_hall', 316, -264, -1.4);
-    this.place('lm_hall', 174, -272, 1.5);
-    this.place('bld_block_c', 298, -214, -1.1);
-    this.place('bld_tower_c', 186, -220, 1.2);
-    this.place('bld_block_a', 290, -338, -0.5);
-    this.place('bld_block_a', 196, -340, 0.5);
-    // 6 wide tactical cover points around the Citadel Duel Arena
+    // --- BIOME 4B · SECTOR 10: DOMINION CITADEL (245, -275) — Volcanic Obsidian Fortress Arena ---
+    // Brutalist sloped obsidian bastion walls + jagged volcanic basalt monolith spires + plasma cores (ZERO apartment blocks!)
+    this.place('bio_citadel_wall', 245, -338, 0.0, 1.25);
+    this.place('bio_citadel_wall', 310, -284, -Math.PI * 0.48, 1.15);
+    this.place('bio_citadel_wall', 180, -284, Math.PI * 0.48, 1.15);
+    this.place('bio_citadel_wall', 298, -226, -Math.PI * 0.72, 0.95);
+    this.place('bio_citadel_wall', 192, -226, Math.PI * 0.72, 0.95);
+    this.place('bio_basalt_spire', 208, -328, 0.5, 1.25);
+    this.place('bio_basalt_spire', 284, -328, 2.1, 1.3);
+    this.place('bio_basalt_spire', 322, -242, 1.2, 1.15);
+    this.place('bio_basalt_spire', 168, -242, -0.8, 1.15);
+    this.place('bio_basalt_spire', 245, -356, 0.2, 1.45);
+    this.place('bio_reactor_core', 214, -312, 0.4, 0.95);
+    this.place('bio_reactor_core', 276, -312, -0.4, 0.95);
+    this.addCommsTower(245, -350, 64);
+    // 6 wide tactical cover points around the Obsidian Citadel Duel Arena
     this.place('container', 208, -266, 0.5); this.place('container', 284, -264, -0.6);
-    this.place('container', 274, -308, 1.1); this.place('container', 216, -310, -1.1);
+    this.place('container', 274, -306, 1.1); this.place('container', 216, -306, -1.1);
     this.place('tank_wreck', 226, -238, 2.5); this.place('mech_wreck', 268, -240, -0.9);
     this.addWindBanner(216, -242, 18, 0.3, 0x6a1410, 0x181416);
     this.addWindBanner(274, -242, 18, -0.3, 0x6a1410, 0x181416);
@@ -628,17 +654,21 @@ export class Level {
     this.addWindBanner(84, 96, 16, 0.6, 0x621814, 0x1c181a);
     this.addWindBanner(130, 58, 16, -0.8, 0x621814, 0x1c181a);
 
-    // Distant architectural skyline ring: pushed far outside the expanded 10-sector playable valley (never blocks drop camera!)
-    const skylineKinds: PropName[] = ['bld_tower_c', 'bld_block_c', 'bld_block_a', 'lm_spire'];
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2 + R() * 0.12;
-      const d = 470 + R() * 75;
+    // Distant architectural skyline ring: deeply anchored & slope-checked so ZERO buildings ever float on hillsides!
+    const skylineKinds: PropName[] = ['bld_tower_c', 'bld_block_c', 'bio_basalt_spire', 'lm_spire'];
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2 + R() * 0.12;
+      const d = 465 + R() * 55;
       const sx = Math.cos(a) * d, sz = Math.sin(a) * d;
-      // Keep direct south highway drop vista clean behind (0, 290)
-      if (Math.abs(sx) < 90 && sz > 320) continue;
-      const kind = skylineKinds[i % skylineKinds.length];
-      const sc = kind === 'lm_spire' ? 1.25 : 1.15 + R() * 0.55;
-      this.place(kind, sx, sz, Math.atan2(-sx, -sz) + (R() - 0.5) * 0.7, sc, false, 0x7b756e, 6.0, false);
+      // Keep direct south highway drop vista clean behind (0, 290) and skip steep mountain cliffs
+      if (Math.abs(sx) < 95 && sz > 320) continue;
+      const slx = Math.abs(heightAt(sx + 14, sz) - heightAt(sx - 14, sz));
+      const slz = Math.abs(heightAt(sx, sz + 14) - heightAt(sx, sz - 14));
+      if (Math.max(slx, slz) > 10) continue;
+      // Match outer silhouette to quadrant biome (basalt monoliths in north-east, spires & towers elsewhere)
+      const kind = (sx > 60 && sz < -80) ? 'bio_basalt_spire' : skylineKinds[i % skylineKinds.length];
+      const sc = kind === 'lm_spire' ? 1.25 : 1.15 + R() * 0.5;
+      this.place(kind, sx, sz, Math.atan2(-sx, -sz) + (R() - 0.5) * 0.7, sc, false, 0x7b756e, 22.0, false);
     }
 
     // Flush all queued props into batched InstancedMeshes & build fast spatial collider hash!

@@ -200,7 +200,7 @@ export class Hud {
   getWaypoint() { return this.waypoint; }
 
   update(dt: number, s: {
-    armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd: number; ventCd: number;
+    armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd: number; ventCd: number; shieldCd?: number; shieldActive?: boolean;
     shutdown: boolean; overcharged: boolean; score: number; combo: number;
     yaw: number; legYaw: number; camera: THREE.Camera; lock: LockInfo | null; playerPos: THREE.Vector3; blips: RadarBlip[]; onTarget?: boolean;
   }) {
@@ -218,6 +218,11 @@ export class Hud {
     $('dash-cd').textContent = s.dashCd > 0 ? s.dashCd.toFixed(1) : 'READY';
     $('w-vent').classList.toggle('cooldown', s.ventCd > 0);
     $('vent-cd').textContent = s.ventCd > 0 ? s.ventCd.toFixed(1) : 'READY';
+    const shEl = $('w-shield');
+    if (shEl) {
+      shEl.classList.toggle('cooldown', !s.shieldActive && (s.shieldCd ?? 0) > 0);
+      $('shield-cd').textContent = s.shieldActive ? 'ACTIVE' : (s.shieldCd ?? 0) > 0 ? (s.shieldCd ?? 0).toFixed(1) : 'READY';
+    }
     $('w-cannon').classList.toggle('cooldown', s.shutdown);
 
     $('score-val').textContent = s.score.toLocaleString();

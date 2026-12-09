@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Game, GameMode } from './context';
 import type { Player } from './player';
 import type { Projectiles } from './projectiles';
-import { Drone, Enemy, ExplosiveBarrel, HoverTank, LaserTurret, RelayBeacon, WalkerMech } from './enemies';
+import { AegisDrone, Drone, Enemy, ExplosiveBarrel, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './enemies';
 import { pickUpgradeChoices, type FieldUpgrade } from './upgrades';
 import { heightAt } from '../world/terrain';
 
@@ -11,7 +11,20 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 interface Waiter { t: number; resolve: () => void }
-export interface PickupDrop { mesh: THREE.Group; pos: THREE.Vector3; life: number; kind: 'repair' | 'overdrive' }
+export interface PickupDrop { mesh: THREE.Group; pos: THREE.Vector3; life: number; kind: 'repair' | 'overdrive' | 'blackbox'; boxId?: number; logText?: string }
+
+const BLACK_BOXES: { zone: number; x: number; z: number; log: string }[] = [
+  { zone: 0, x: -24, z: 245, log: 'WOLF-4 LOG: "Overpass is blown. Holding Highway 9 so the civ transports clear east..."' },
+  { zone: 1, x: 132, z: 42, log: 'WOLF-6 LOG: "Dominion jammers locked our comms in the rail yard. Do not trust the radar."' },
+  { zone: 2, x: 38, z: 20, log: 'WOLF-2 LOG: "Jackals ambushed us inside the refinery. Aim high — their head sensors crack fast."' },
+  { zone: 3, x: -16, z: -150, log: 'WOLF-5 LOG: "AA flak tore through Long Night\'s escort. Pushing north to Comms Plaza alone."' },
+  { zone: 4, x: 54, z: -165, log: 'WOLF-3 LOG: "Varn\'s Warlord took a full LRM salvo and kept walking. Jump when he slams the ground!"' },
+  { zone: 5, x: -192, z: -156, log: 'COMPACT SCOUT LOG: "General Korr rigged the West Aquifer dam pumps with chemical injectors."' },
+  { zone: 6, x: -208, z: 4, log: 'RECON LOG: "Korr\'s Mortar Tanks hold the red canyon viaduct. Keep moving or their shells box you in."' },
+  { zone: 7, x: -186, z: 148, log: 'SABOTEUR LOG: "Ashen Fuel Depot feeds their orbital drop fleet. Blow the four silos to ground them."' },
+  { zone: 8, x: 184, z: -162, log: 'INTEL LOG: "Sunken Reactor Yard powers the Dominion Citadel AA grid. Drop the three shield nodes."' },
+  { zone: 9, x: 268, z: -240, log: 'CAPT. ILYIN LOG: "Seventh Lance ends here — or the Varn Dominion does. Reactor online."' },
+];
 
 export class Mission {
   enemies: Enemy[] = [];
@@ -31,6 +44,9 @@ export class Mission {
   onUpgradePrompt?: (choices: FieldUpgrade[], title: string) => Promise<FieldUpgrade>;
   onDropshipFlyby?: (from: THREE.Vector3, to: THREE.Vector3, dur?: number, flak?: boolean) => void;
   onSectorClear?: (scrapBonus: number) => void;
+  onBlackBox?: (zoneIdx: number) => void;
+  onMedalEvent?: (medalId: string) => void;
+  collectedBoxes: number[] = [];
 
   constructor(private g: Game, private player: Player, private proj: Projectiles) {
     player.onDeath = () => this.fail();
@@ -50,11 +66,11 @@ export class Mission {
   private until(fn: () => boolean) { return new Promise<void>((resolve) => this.conds.push({ fn, resolve })); }
   private guard(id: number) { if (id !== this.runId) throw new Error('aborted'); }
 
-  private spawnPickup(pos: THREE.Vector3, kind: 'repair' | 'overdrive' = 'repair') {
+  private spawnPickup(pos: THREE.Vector3, kind: 'repair' | 'overdrive' | 'blackbox' = 'repair', boxId?: number, logText?: string) {
     const grp = new THREE.Group();
-    const col = kind === 'overdrive' ? 0x6ce8ff : 0x3aff96;
+    const col = kind === 'blackbox' ? 0xffc84a : kind === 'overdrive' ? 0x6ce8ff : 0x3aff96;
     const core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(1.5, 0),
+      kind === 'blackbox' ? new THREE.BoxGeometry(1.7, 1.7, 1.7) : new THREE.OctahedronGeometry(1.5, 0),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2.6), toneMapped: false }),
     );
     const ring = new THREE.Mesh(
@@ -66,7 +82,14 @@ export class Mission {
     const p = pos.clone(); p.y = heightAt(p.x, p.z) + 1.9;
     grp.position.copy(p);
     this.g.scene.add(grp);
-    this.repairs.push({ mesh: grp, pos: p, life: 55, kind });
+    this.repairs.push({ mesh: grp, pos: p, life: kind === 'blackbox' ? 9999 : 55, kind, boxId, logText });
+  }
+
+  private spawnBlackBoxes() {
+    for (const bb of BLACK_BOXES) {
+      if (this.collectedBoxes.includes(bb.zone)) continue;
+      this.spawnPickup(V(bb.x, 0, bb.z), 'blackbox', bb.zone, bb.log);
+    }
   }
 
   update(dt: number) {
@@ -82,8 +105,13 @@ export class Mission {
       r.mesh.rotation.y += dt * (r.kind === 'overdrive' ? 2.6 : 1.8);
       r.mesh.position.y = r.pos.y + Math.sin(t + i) * 0.45;
       const d = Math.hypot(this.player.pos.x - r.pos.x, this.player.pos.z - r.pos.z);
-      if (d < 14 && this.player.alive) {
-        if (r.kind === 'overdrive') {
+      if (d < 15 && this.player.alive) {
+        if (r.kind === 'blackbox') {
+          this.g.audio.play('ui_beep', { volume: 0.85, rate: 1.65 });
+          this.g.hud.warn('7TH LANCE BLACK-BOX RECOVERED · +100 SCRAP', 2.4);
+          if (r.logText) this.g.hud.radio('MARA', r.logText, 4.8);
+          if (r.boxId !== undefined) this.onBlackBox?.(r.boxId);
+        } else if (r.kind === 'overdrive') {
           this.player.activateOverdrive(8);
         } else {
           this.player.heal(480);
@@ -141,7 +169,9 @@ export class Mission {
     return e;
   }
   private drone(x: number, z: number, hpScale = 1) { return this.spawn(new Drone(this.g, this.proj, this.player, V(x, heightAt(x, z) + 34, z), hpScale)); }
+  private aegis(x: number, z: number, hpScale = 1) { return this.spawn(new AegisDrone(this.g, this.proj, this.player, V(x, heightAt(x, z) + 26, z), hpScale), 'overdrive'); }
   private tank(x: number, z: number, drop: 'repair' | 'overdrive' = 'repair', hpScale = 1) { return this.spawn(new HoverTank(this.g, this.proj, this.player, V(x, heightAt(x, z) + 2, z), hpScale), drop); }
+  private mortar(x: number, z: number, drop: 'repair' | 'overdrive' = 'repair', hpScale = 1) { return this.spawn(new MortarTank(this.g, this.proj, this.player, V(x, heightAt(x, z) + 2, z), hpScale), drop); }
   private scout(x: number, z: number, drop: 'repair' | 'overdrive' = 'repair', hpScale = 1) { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), 'scout', hpScale), drop); }
   private ironclad(x: number, z: number, hpScale = 1) { return this.spawn(new WalkerMech(this.g, this.proj, this.player, V(x, 0, z), 'ironclad', hpScale), 'overdrive'); }
   private turret(x: number, z: number, hpScale = 1) { return this.spawn(new LaserTurret(this.g, this.proj, this.player, V(x, 0, z), hpScale)); }
@@ -214,6 +244,7 @@ export class Mission {
     if (this.stage === 0) await this.intro(id);
     else { hud.fade(false); p.controllable = true; g.input.enabled = true; g.input.lock(); }
     this.guard(id);
+    this.spawnBlackBoxes();
 
     // === SECTOR 1: HIGHWAY 9 OVERPASS (Fast, empowering CrazyGames opener!) ===
     if (this.stage <= 0) {
@@ -221,6 +252,7 @@ export class Mission {
       hud.sector('CH 1/5 · HIGHWAY 9');
       this.setCombatTracking('Clear Highway 9 checkpoint', (e) => e.countsAsHostile);
       hud.radio('HASK', 'Wolf-4 is down by the overpass. Shoot red FUEL RACKS for chain blasts — clear the checkpoint!', 4.8, 'v_s1_wreck');
+      hud.radio('MARA', 'I see Wolf-4. Rest easy, Davin. I have the highway.', 3.2, 'v_mara_s1');
       // Wide-open, clearly visible spawns (zero overlap with cover/containers!)
       this.barrel(-3, 152); this.barrel(6, 128); this.barrel(-8, 118);
       this.drone(-16, 174, 0.9); this.drone(16, 168, 0.9); this.drone(0, 154, 0.9);
@@ -267,6 +299,7 @@ export class Mission {
       }
       this.setCombatTracking('Rail Yard secured', null);
       this.onSectorClear?.(200);
+      this.onMedalEvent?.('first_blood');
       this.onDropshipFlyby?.(V(220, 125, 160), V(-60, 135, -40), 7.0, false);
       await this.wait(1.4); this.guard(id);
       await this.offerUpgrade(id, 'SECTOR 2 CLEARED — SELECT FIELD MOD');
@@ -312,11 +345,13 @@ export class Mission {
         g.audio.play('servo', { volume: 1.0, rate: 0.7 });
       }
 
-      // Mini-Boss: IRONCLAD SIEGE MECH
+      // Mini-Boss: IRONCLAD SIEGE MECH + NEW Aegis Shield Drone!
       hud.radio('HASK', 'Heavy seismic contact! IRONCLAD Siege Mech at the north gate — aim for the head to stagger it!', 5.0, 'v_s3_ironclad');
-      hud.warn('MINI-BOSS: IRONCLAD SIEGE MECH', 2.2);
+      hud.radio('MARA', 'Watch the shield drones, Hask — taking them out first.', 3.2, 'v_mara_s3');
+      hud.warn('MINI-BOSS: IRONCLAD + AEGIS SHIELD DRONE', 2.4);
       const mini = this.ironclad(14, -74);
       this.boss = mini;
+      this.aegis(4, -68);
       this.turret(-10, -64); this.drone(28, -68);
       this.setCombatTracking('Destroy IRONCLAD Siege Mech', (e) => e.countsAsHostile);
       mini.onPhase2 = () => {
@@ -346,7 +381,7 @@ export class Mission {
       await this.until(() => p.pos.distanceTo(V(18, p.pos.y, -115)) < 80); this.guard(id);
       this.barrel(6, -124); this.barrel(26, -134); this.barrel(14, -148);
       this.turret(-2, -132); this.turret(34, -130);
-      this.tank(16, -140, 'repair');
+      this.mortar(16, -148, 'repair');
       this.scout(-12, -146, 'overdrive');
       this.drone(0, -128); this.drone(28, -136);
       this.setCombatTracking('Break Dominion defense line', (e) => e.countsAsHostile);
@@ -373,7 +408,7 @@ export class Mission {
         hud.radio('VARN', 'Enough games! Burn in the ash!', 3.8, 'v_boss_p2');
         hud.warn('WARLORD ENRAGED — JUMP THE SHOCKWAVE!', 2.2);
         this.drone(this.boss!.pos.x - 36, this.boss!.pos.z + 24);
-        this.drone(this.boss!.pos.x + 36, this.boss!.pos.z + 24);
+        this.aegis(this.boss!.pos.x + 30, this.boss!.pos.z + 18);
         this.spawnPickup(V(22, 0, -178), 'overdrive');
         this.spawnPickup(V(-4, 0, -206), 'repair');
         this.spawnPickup(V(48, 0, -206), 'repair');
@@ -383,6 +418,7 @@ export class Mission {
       this.boss = null;
       hud.boss(false);
       this.onSectorClear?.(450);
+      this.onMedalEvent?.('titan_slayer');
       hud.titleCard('WARLORD DESTROYED', 'WEST AQUIFER NEXT');
       hud.warn('WARLORD DESTROYED — PUSH TO WEST AQUIFER!', 2.6);
       await this.wait(2.2); this.guard(id);
@@ -400,6 +436,7 @@ export class Mission {
       this.setCombatTracking('Advance to West Aquifer Basin', null);
       hud.setWaypoint(V(-175, 0, -175));
       hud.radio('HASK', 'Warlord is scrap, but General Korr seized the West Aquifer Basin! Wreck all 3 Pressure Pumps!', 5.2, 'v_s6_start');
+      hud.radio('MARA', 'Flooded canyon ahead. I will drop Korr\'s pumps myself.', 3.2, 'v_mara_s6');
       await this.until(() => p.pos.distanceTo(V(-175, p.pos.y, -175)) < 85); this.guard(id);
       hud.titleCard('LOCATION 6 / 10', 'WEST AQUIFER BASIN');
       const p1 = this.relay(-152, -166, 'PRESSURE PUMP', 1.15);
@@ -407,8 +444,9 @@ export class Mission {
       const p3 = this.relay(-176, -206, 'PRESSURE PUMP', 1.15);
       this.barrel(-160, -170); this.barrel(-198, -178); this.barrel(-178, -196);
       this.tank(-172, -178, 'repair', 1.15);
+      this.aegis(-178, -184, 1.1);
       this.turret(-144, -184, 1.15); this.turret(-202, -160, 1.15);
-      this.drone(-164, -160, 1.15); this.drone(-190, -192, 1.15); this.drone(-176, -152, 1.15);
+      this.drone(-164, -160, 1.15); this.drone(-190, -192, 1.15);
       this.setCombatTracking('Destroy 3 Pressure Pumps', (e) => e instanceof RelayBeacon, true);
       hud.warn('DESTROY ALL 3 AQUIFER PRESSURE PUMPS', 2.2);
       await this.until(() => !p1.alive && !p2.alive && !p3.alive); this.guard(id);
@@ -435,7 +473,7 @@ export class Mission {
       hud.warn('JACKAL HUNTER PACK AMBUSH', 2.0);
       this.barrel(-224, -32); this.barrel(-238, -8); this.barrel(-218, 12);
       this.scout(-212, -34, 'repair', 1.2); this.scout(-248, -14, 'overdrive', 1.2); this.scout(-226, 18, 'repair', 1.2);
-      this.tank(-234, -44, 'repair', 1.2);
+      this.mortar(-234, -44, 'repair', 1.2);
       this.turret(-212, 8, 1.2); this.turret(-246, 14, 1.2);
       this.drone(-220, -18, 1.2); this.drone(-240, -26, 1.2);
       this.setCombatTracking('Eliminate Viaduct Hunter Pack', (e) => e.countsAsHostile);
@@ -453,6 +491,7 @@ export class Mission {
       this.setCombatTracking('Advance to Ashen Fuel Depot', null);
       hud.setWaypoint(V(-165, 0, 165));
       hud.radio('HASK', 'Push into the Ashen Fuel Depot, Mara! Detonate all 4 Fuel Silos — starve their drop fleet!', 4.6, 'v_s8_depot');
+      hud.radio('MARA', 'Four fuel silos, one match. Stand back, Command.', 3.2, 'v_mara_s8');
       await this.until(() => p.pos.distanceTo(V(-165, p.pos.y, 165)) < 85); this.guard(id);
       hud.titleCard('LOCATION 8 / 10', 'ASHEN FUEL DEPOT');
       const s1 = this.relay(-182, 148, 'FUEL SILO', 1.0, true);
@@ -461,16 +500,17 @@ export class Mission {
       const s4 = this.relay(-146, 186, 'FUEL SILO', 1.0, true);
       this.barrel(-166, 156); this.barrel(-162, 178);
       this.turret(-164, 144, 1.2); this.turret(-168, 192, 1.2);
-      this.tank(-152, 168, 'repair', 1.2);
+      this.mortar(-152, 168, 'repair', 1.2);
       this.drone(-176, 166, 1.2); this.drone(-148, 174, 1.2);
       this.setCombatTracking('Detonate 4 Fuel Silos', (e) => e instanceof RelayBeacon, true);
       hud.warn('DETONATE ALL 4 EXPLOSIVE FUEL SILOS', 2.2);
       await this.until(() => [s1, s2, s3, s4].filter((x) => x.alive).length <= 1); this.guard(id);
 
-      // Ironclad Enforcer drops in to defend the last silo!
-      hud.warn('IRONCLAD ENFORCER DEPLOYED!', 2.2);
+      // Ironclad Enforcer + Aegis Shield Drone drops in to defend the last silo!
+      hud.warn('IRONCLAD ENFORCER + AEGIS DRONE DEPLOYED!', 2.2);
       const enf = this.ironclad(-165, 170, 1.15);
       this.boss = enf;
+      this.aegis(-158, 166, 1.15);
       await this.until(() => !s1.alive && !s2.alive && !s3.alive && !s4.alive); this.guard(id);
       for (const e of this.enemies) if (e.alive && e instanceof LaserTurret) e.damage(9999, e.pos);
       if (this.aliveCount() > 0) {
@@ -497,8 +537,9 @@ export class Mission {
       const a2 = this.relay(230, -144, 'AA SHIELD NODE', 1.25);
       const a3 = this.relay(208, -172, 'AA SHIELD NODE', 1.25);
       this.barrel(194, -142); this.barrel(220, -152); this.barrel(206, -162);
-      this.tank(204, -150, 'repair', 1.25);
+      this.mortar(204, -150, 'repair', 1.25);
       this.scout(186, -158, 'overdrive', 1.25);
+      this.aegis(212, -152, 1.2);
       this.turret(228, -128, 1.25); this.turret(192, -168, 1.25);
       this.drone(208, -132, 1.25); this.drone(218, -164, 1.25);
       this.setCombatTracking('Destroy 3 AA Shield Nodes', (e) => e instanceof RelayBeacon, true);
@@ -525,15 +566,17 @@ export class Mission {
     hud.sector('CH 5/5 · DOMINION CITADEL');
     this.setCombatTracking('Assault Dominion Citadel', null);
     hud.setWaypoint(V(245, 0, -262));
+    hud.radio('HASK', 'Dominion Citadel ahead, Mara. Use Aegis Shield [F] when Siegebreaker fires its thermal beam!', 4.8, 'v_hask_s10');
     await this.until(() => p.pos.distanceTo(V(245, p.pos.y, -262)) < 80); this.guard(id);
     await this.bossIntro(id, 'dreadnought', V(245, 0, -304));
     this.setCombatTracking('Destroy SIEGEBREAKER', null);
     hud.setWaypoint(null);
     this.barrel(218, -278); this.barrel(272, -278); this.barrel(230, -252); this.barrel(260, -296);
+    this.aegis(230, -294, 1.2);
     this.boss!.onPhase2 = () => {
       hud.radio('KORR', 'Full reactor output! Tear Wolf-1 apart!', 3.8, 'v_s10_p2');
-      hud.warn('SIEGEBREAKER OVERDRIVE — EVADE BEAM & SHOCKWAVE!', 2.6);
-      this.drone(215, -268, 1.3); this.drone(275, -268, 1.3);
+      hud.warn('SIEGEBREAKER OVERDRIVE — SHIELD [F] OR JUMP JETS!', 2.6);
+      this.aegis(222, -274, 1.25); this.drone(275, -268, 1.3);
       this.scout(245, -242, 'repair', 1.15);
       this.spawnPickup(V(245, 0, -244), 'overdrive');
       this.spawnPickup(V(212, 0, -282), 'repair');
@@ -541,6 +584,7 @@ export class Mission {
     };
     await this.until(() => !this.boss!.alive); this.guard(id);
     this.onSectorClear?.(800);
+    this.onMedalEvent?.('citadel_hero');
     await this.victory(id, true);
   }
 
@@ -581,9 +625,10 @@ export class Mission {
       const nTurrets = wave >= 2 ? Math.min(3, Math.floor(wave / 2)) : 0;
 
       for (let i = 0; i < nDrones; i++) { const [x, z] = ringSpawn(48, 84); this.drone(x, z, hpScale); }
-      for (let i = 0; i < nTanks; i++) { const [x, z] = ringSpawn(58, 86); this.tank(x, z, i === 0 ? 'overdrive' : 'repair', hpScale); }
+      for (let i = 0; i < nTanks; i++) { const [x, z] = ringSpawn(58, 86); if (wave >= 3 && i === 0) this.mortar(x, z, 'overdrive', hpScale); else this.tank(x, z, i === 0 ? 'overdrive' : 'repair', hpScale); }
       for (let i = 0; i < nScouts; i++) { const [x, z] = ringSpawn(62, 90); this.scout(x, z, 'repair', hpScale); }
       for (let i = 0; i < nTurrets; i++) { const [x, z] = ringSpawn(42, 66); this.turret(x, z, hpScale); }
+      if (wave >= 2) { const [ax, az] = ringSpawn(46, 70); this.aegis(ax, az, hpScale); }
 
       if (wave % 5 === 0) {
         const [bx, bz] = ringSpawn(64, 78);
@@ -608,6 +653,7 @@ export class Mission {
       hud.boss(false);
       g.stats.score += wave * 1000;
       this.onSectorClear?.(100 + wave * 35);
+      if (wave >= 5) this.onMedalEvent?.('wave_survivor');
       hud.warn(`WAVE ${wave} CLEARED! +${wave * 1000} PTS`, 1.8);
       await this.wait(1.6); this.guard(id);
       await this.offerUpgrade(id, `WAVE ${wave} CLEARED — SELECT FIELD MOD`);
@@ -626,12 +672,13 @@ export class Mission {
     hud.setWaypoint(null);
     hud.radio('HASK', 'BOSS RUSH engaged. Three Dominion heavy titans back-to-back. Show them no mercy!', 4.0);
 
-    // ROUND 1: IRONCLAD SIEGE MECH
+    // ROUND 1: IRONCLAD SIEGE MECH + AEGIS SHIELD DRONE
     hud.sector('BOSS RUSH · 1/3');
     hud.titleCard('ROUND 1 / 3', 'IRONCLAD');
     this.barrel(-8, -212); this.barrel(52, -212); this.barrel(22, -245);
     const b1 = this.ironclad(22, -232);
     this.boss = b1;
+    this.aegis(12, -226);
     this.turret(-6, -230); this.turret(50, -230);
     this.setCombatTracking('Destroy IRONCLAD SIEGE MECH', (e) => e.countsAsHostile);
     await this.until(() => !b1.alive && this.aliveCount() === 0); this.guard(id);
@@ -641,37 +688,44 @@ export class Mission {
     await this.wait(1.6); this.guard(id);
     await this.offerUpgrade(id, 'ROUND 1 CLEARED — SELECT FIELD MOD');
 
-    // ROUND 2: TWIN JACKAL ACES + RAZORBACK ESCORT
+    // ROUND 2: OVERLORD VARN ("WARLORD") + SIEGE MORTAR TANK
     hud.sector('BOSS RUSH · 2/3');
-    hud.titleCard('ROUND 2 / 3', 'TWIN JACKALS');
-    this.barrel(-8, -206); this.barrel(52, -206);
-    this.scout(-12, -236, 'repair'); this.scout(56, -236, 'overdrive');
-    this.tank(22, -248, 'repair');
-    this.drone(0, -220); this.drone(44, -220);
-    this.setCombatTracking('Destroy Twin Jackal Aces', (e) => e.countsAsHostile);
-    await this.until(() => this.aliveCount() === 0); this.guard(id);
-    this.setCombatTracking('Round 2 cleared', null);
-    hud.setWaypoint(null);
-    await this.wait(1.6); this.guard(id);
-    await this.offerUpgrade(id, 'ROUND 2 CLEARED — SELECT FIELD MOD');
-
-    // ROUND 3: OVERLORD WARLORD
-    hud.sector('BOSS RUSH · FINAL');
-    hud.objective('Destroy OVERLORD VARN');
-    this.barrel(-10, -212); this.barrel(54, -212); this.barrel(4, -188); this.barrel(22, -248);
-    await this.bossIntro(id);
+    this.barrel(-8, -206); this.barrel(52, -206); this.barrel(22, -248);
+    await this.bossIntro(id, 'boss', V(22, 0, -232));
+    this.mortar(-10, -236, 'repair');
     this.boss!.onPhase2 = () => {
       hud.radio('VARN', 'Enough games! Burn in the ash!', 3.6, 'v_boss_p2');
       hud.warn('WARLORD ENRAGED — JUMP THE SHOCKWAVE!', 2.2);
-      this.drone(-16, -210); this.drone(60, -210);
+      this.aegis(40, -220);
       this.spawnPickup(V(22, 0, -178), 'overdrive');
       this.spawnPickup(V(-6, 0, -200), 'repair');
     };
-    this.setCombatTracking('Destroy OVERLORD VARN', (e) => e === this.boss);
-    await this.until(() => !this.boss!.alive); this.guard(id);
-    this.setCombatTracking('Overlord destroyed', null);
+    this.setCombatTracking('Destroy OVERLORD VARN', (e) => e.countsAsHostile);
+    await this.until(() => !this.boss!.alive && this.aliveCount() === 0); this.guard(id);
+    this.setCombatTracking('Round 2 cleared', null);
     hud.setWaypoint(null);
-    await this.victory(id);
+    this.boss = null; hud.boss(false);
+    await this.wait(1.6); this.guard(id);
+    await this.offerUpgrade(id, 'ROUND 2 CLEARED — SELECT FIELD MOD');
+
+    // ROUND 3 (FINAL): APEX DREADNOUGHT "SIEGEBREAKER" (GEN. KORR) + AEGIS ESCORT
+    hud.sector('BOSS RUSH · FINAL');
+    this.barrel(-10, -212); this.barrel(54, -212); this.barrel(4, -188); this.barrel(22, -248);
+    await this.bossIntro(id, 'dreadnought', V(22, 0, -234));
+    this.aegis(6, -226);
+    this.boss!.onPhase2 = () => {
+      hud.radio('KORR', 'Full reactor output! Tear Wolf-1 apart!', 3.8, 'v_s10_p2');
+      hud.warn('SIEGEBREAKER OVERDRIVE — SHIELD [F] OR JUMP JETS!', 2.4);
+      this.aegis(42, -222); this.drone(-16, -210);
+      this.spawnPickup(V(22, 0, -178), 'overdrive');
+      this.spawnPickup(V(-6, 0, -200), 'repair');
+      this.spawnPickup(V(48, 0, -200), 'repair');
+    };
+    this.setCombatTracking('Destroy SIEGEBREAKER', (e) => e === this.boss);
+    await this.until(() => !this.boss!.alive); this.guard(id);
+    this.setCombatTracking('Siegebreaker destroyed', null);
+    hud.setWaypoint(null);
+    await this.victory(id, true);
   }
 
   private cine(fn: (cam: THREE.PerspectiveCamera, dt: number) => void) { this.player.rig.cinematic = fn; }
