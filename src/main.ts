@@ -3,7 +3,7 @@ import { Renderer, type Quality } from './core/renderer';
 import { Input } from './core/input';
 import { Audio } from './core/audio';
 import { Assets } from './core/assets';
-import { patchFog, createSky, createLights, createSunShafts } from './world/atmosphere';
+import { patchFog, createSky, createLights, createSunShafts, createAtmosphereMood, createSearchlights, createDropship } from './world/atmosphere';
 import { createTerrain, heightAt } from './world/terrain';
 import { Level } from './world/level';
 import { createScatter } from './world/scatter';
@@ -13,8 +13,9 @@ import { Projectiles } from './game/projectiles';
 import { Player } from './game/player';
 import { Mission } from './game/mission';
 import { Cockpit3D } from './game/cockpit';
-import { defaultMods, freshStats, type Game, type GameMode } from './game/context';
+import { defaultMods, freshStats, type Game, type GameMode, type PrimaryWeaponId } from './game/context';
 import type { FieldUpgrade } from './game/upgrades';
+import { loadHangar, saveHangar, applyHangarToMods, paintTint, WEAPONS as H_WEAPONS, PAINTS, HANGAR_UPGRADES } from './game/hangar';
 import { WORLD } from './config';
 import { crazy } from './platform';
 import { Autopilot } from './game/autopilot';
@@ -23,11 +24,12 @@ import { tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
 
-interface Career { bestScore: number; bestRank: string; maxWave: number; totalKills: number }
+interface Career { bestScore: number; bestRank: string; maxWave: number; totalKills: number; bestTime: number }
 function loadCareer(): Career {
-  try { return Object.assign({ bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0 }, JSON.parse(localStorage.getItem('iw_career') ?? '{}')); }
-  catch { return { bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0 }; }
+  try { return Object.assign({ bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0 }, JSON.parse(localStorage.getItem('iw_career') ?? '{}')); }
+  catch { return { bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0 }; }
 }
+const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 function saveCareer(c: Career) {
   try { localStorage.setItem('iw_career', JSON.stringify(c)); } catch { /* ignore */ }
 }
@@ -81,8 +83,12 @@ async function boot() {
   const pmrem = new THREE.PMREMGenerator(renderer.gl);
   scene.environment = pmrem.fromEquirectangular(assets.envHDR).texture;
   scene.environmentIntensity = 0.48;
-  scene.add(createSky(assets.textures.get('sky')!));
+  const sky = createSky(assets.textures.get('sky')!);
+  scene.add(sky);
   const lights = createLights(scene);
+  const atmosphereMood = createAtmosphereMood(scene, sky, lights);
+  const searchlights = createSearchlights(scene);
+  const dropship = createDropship(scene);
   renderer.bindSun(lights.sun);
   const dbg = new URLSearchParams(location.search);
   if (dbg.has('nosun')) lights.sun.intensity = 0;
@@ -99,7 +105,8 @@ async function boot() {
   scene.add(scatter.group);
   fx.onDistantBoom = (p) => audio.play('explosion', { pos: p, volume: 0.9, rate: 0.55, range: 260 });
   const embers = { pos: new THREE.Vector3() };
-  fx.addEmbers(embers.pos);
+  const emberEmitter = fx.addEmbers(embers.pos, 0.9);
+  void emberEmitter;
 
   const g: Game = {
     scene, fx, audio, level, assets, input, renderer, hud,
@@ -107,11 +114,35 @@ async function boot() {
     mods: defaultMods(), stats: freshStats(),
   };
   const proj = new Projectiles(g);
+  const hangar = loadHangar();
+  const addScrap = (amt: number) => {
+    hangar.scrap += amt;
+    saveHangar(hangar);
+    const ts = $('title-scrap');
+    if (ts) ts.textContent = `${hangar.scrap.toLocaleString()} SCRAP`;
+  };
+  hud.onRadioVoice = (voiceId) => audio.playVoice(voiceId);
+
   const player = new Player(g, proj);
+  player.body.setPaintTint(paintTint(hangar.paint));
+  const syncWeaponHud = (w: PrimaryWeaponId) => {
+    const spec = H_WEAPONS.find((x) => x.id === w) ?? H_WEAPONS[0];
+    const cn = $('cannon-name');
+    if (cn) cn.textContent = spec.name;
+    $('wpn-tabs')?.querySelectorAll('span').forEach((el) => {
+      el.classList.toggle('active', el.getAttribute('data-w') === w);
+    });
+  };
+  player.onWeaponChange = syncWeaponHud;
+  player.setPrimaryWeapon(hangar.weapon, true);
   g.targets.push(player);
   proj.onPlayerHit = (kill, crit) => {
     hud.hitmarker(kill, crit);
     audio.play('hit_metal', { volume: crit ? 0.42 : 0.25, rate: crit ? 2.1 : 1.6, minGap: 0.05 });
+  };
+  g.onDamageNumber = (target, pos, dmg, kind) => {
+    const isStag = target instanceof WalkerMech && target.staggeredT > 0;
+    hud.pushDamageNumber(target, pos, dmg, isStag ? 'stagger' : kind);
   };
   g.onCrit = () => { g.stats.score += 45; };
   g.onKill = (name, boss, baseScore = 200) => {
@@ -120,22 +151,109 @@ async function boot() {
     if (g.stats.combo > g.stats.maxCombo) g.stats.maxCombo = g.stats.combo;
     const pts = Math.round(baseScore * (1 + Math.min(4, (g.stats.combo - 1) * 0.25)));
     g.stats.score += pts;
+    addScrap(boss ? 120 : 25);
     player.onEnemyKill();
     hud.killFeed(name, pts);
     audio.play('ui_beep', { volume: 0.5, rate: boss ? 0.7 : 0.95 });
-    g.hitstop = boss ? 0 : 0.05;
+    g.hitstop = boss ? 0.05 : 0.035;
     fx.shake = Math.min(1.2, fx.shake + 0.25);
   };
   player.onDamaged = (a, rel) => hud.damage(a, rel);
   const mission = new Mission(g, player, proj);
+  mission.onSectorClear = (bonus) => addScrap(bonus);
+  mission.onDropshipFlyby = (from, to, dur = 7.2, flak = false) => {
+    let flakAcc = 0;
+    dropship.flyby(from, to, dur, flak ? (pos, frac) => {
+      if (frac > 0.15 && frac < 0.85) {
+        flakAcc += 1 / 60;
+        if (flakAcc > 0.36) {
+          flakAcc = 0;
+          const burst = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 28, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 28));
+          fx.explosion(burst, 0.75, { debris: 0, ground: false });
+          audio.play('explosion', { pos: burst, volume: 0.6, rate: 0.8, range: 320 });
+        }
+      }
+    } : undefined);
+  };
 
   const renderCareer = () => {
     const c = loadCareer();
+    const ts = $('title-scrap');
+    if (ts) ts.textContent = `${hangar.scrap.toLocaleString()} SCRAP`;
     $('career-bar').innerHTML = c.totalKills > 0
-      ? `<div>BEST SCORE<b>${c.bestScore.toLocaleString()}</b></div><div>RANK<b>${c.bestRank}</b></div><div>MAX WAVE<b>${c.maxWave}</b></div><div>TOTAL KILLS<b>${c.totalKills}</b></div>`
-      : `<div>5-SECTOR CAMPAIGN · ENDLESS SURVIVAL · BOSS RUSH · FIELD UPGRADES</div>`;
+      ? `<div>BEST SCORE<b>${c.bestScore.toLocaleString()}</b></div><div>RANK<b>${c.bestRank}</b></div>${c.bestTime > 0 ? `<div>BEST TIME<b>${fmtTime(c.bestTime)}</b></div>` : ''}<div>MAX WAVE<b>${c.maxWave}</b></div><div>TOTAL KILLS<b>${c.totalKills}</b></div>`
+      : `<div>5-SECTOR CAMPAIGN · ENDLESS SURVIVAL · BOSS RUSH · HANGAR &amp; 3 WEAPONS</div>`;
   };
   renderCareer();
+
+  // Interactive Mech Hangar Modal (live 3D paint preview, 3 primary weapons, 4 permanent upgrades)
+  const renderHangar = () => {
+    $('hgr-scrap-val').textContent = hangar.scrap.toLocaleString();
+    $('title-scrap').textContent = `${hangar.scrap.toLocaleString()} SCRAP`;
+    const wBox = $('hgr-weapons');
+    wBox.innerHTML = '';
+    for (const w of H_WEAPONS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hgr-item' + (hangar.weapon === w.id ? ' active' : '');
+      b.innerHTML = `<div class="hgr-item-top"><span>[${w.key}] ${w.short}</span><span class="hgr-tag">${hangar.weapon === w.id ? 'EQUIPPED' : 'SELECT'}</span></div><div class="hgr-item-desc">${w.desc}</div>`;
+      b.addEventListener('click', () => {
+        hangar.weapon = w.id;
+        saveHangar(hangar);
+        player.setPrimaryWeapon(w.id);
+        renderHangar();
+      });
+      wBox.appendChild(b);
+    }
+    const uBox = $('hgr-upgrades');
+    uBox.innerHTML = '';
+    for (const u of HANGAR_UPGRADES) {
+      const lvl = hangar.levels[u.id];
+      const maxed = lvl >= 3;
+      const cost = maxed ? 0 : u.costs[lvl];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hgr-item' + (maxed ? ' active' : '');
+      b.disabled = maxed || hangar.scrap < cost;
+      const pips = [0, 1, 2].map((i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('');
+      b.innerHTML = `<div class="hgr-item-top"><span>${u.name}</span><span class="hgr-tag">${maxed ? 'MAXED' : `${cost} SCRAP`}</span></div><div class="hgr-item-desc">${u.effect}</div><div class="hgr-pips">${pips}</div>`;
+      b.addEventListener('click', () => {
+        if (maxed || hangar.scrap < cost) return;
+        hangar.scrap -= cost;
+        hangar.levels[u.id] = lvl + 1;
+        saveHangar(hangar);
+        audio.play('ui_beep', { volume: 0.7, rate: 1.45 });
+        renderHangar();
+      });
+      uBox.appendChild(b);
+    }
+    const pBox = $('hgr-paints');
+    pBox.innerHTML = '';
+    for (const pt of PAINTS) {
+      const owned = hangar.unlockedPaints.includes(pt.id);
+      const equipped = hangar.paint === pt.id;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hgr-item' + (equipped ? ' active' : '');
+      b.disabled = !owned && hangar.scrap < pt.cost;
+      b.innerHTML = `<div class="hgr-item-top"><span><i class="hgr-swatch" style="background:${pt.swatch}"></i>${pt.name}</span></div><div class="hgr-tag">${equipped ? 'EQUIPPED' : owned ? 'APPLY' : `${pt.cost} SCRAP`}</div>`;
+      b.addEventListener('click', () => {
+        if (!owned) {
+          if (hangar.scrap < pt.cost) return;
+          hangar.scrap -= pt.cost;
+          hangar.unlockedPaints.push(pt.id);
+        }
+        hangar.paint = pt.id;
+        saveHangar(hangar);
+        player.body.setPaintTint(pt.tint);
+        audio.play('ui_beep', { volume: 0.65, rate: 1.3 });
+        renderHangar();
+      });
+      pBox.appendChild(b);
+    }
+  };
+  $('btn-hangar').addEventListener('click', () => { audio.resume(); renderHangar(); $('hangar').classList.remove('hidden'); });
+  $('btn-hangar-close').addEventListener('click', () => { $('hangar').classList.add('hidden'); renderCareer(); });
 
   // Title backdrop: hero stands looking north down the burning ruined boulevard
   let titleT = 0;
@@ -217,10 +335,14 @@ async function boot() {
     player.startAudio();
     if (resetRun) {
       g.mods = defaultMods();
+      applyHangarToMods(hangar, g.mods);
       g.stats = freshStats();
       checkpoint = stage;
     }
+    player.body.setPaintTint(paintTint(hangar.paint));
+    player.setPrimaryWeapon(hangar.weapon, true);
     $('title').classList.add('hidden');
+    $('hangar').classList.add('hidden');
     $('end').classList.add('hidden');
     $('settings').classList.add('hidden');
     $('upgrade-screen').classList.add('hidden');
@@ -298,6 +420,7 @@ async function boot() {
     c.totalKills += s.kills;
     if (s.score > c.bestScore) c.bestScore = s.score;
     if (win && (RANK_ORDER[rank] ?? 0) > (RANK_ORDER[c.bestRank] ?? 0)) c.bestRank = rank;
+    if (win && currentMode === 'campaign' && (c.bestTime <= 0 || s.time < c.bestTime)) c.bestTime = Math.round(s.time);
     if (currentMode === 'survival' && s.wave > c.maxWave) c.maxWave = s.wave;
     saveCareer(c);
 
@@ -312,10 +435,11 @@ async function boot() {
         : `CHECKPOINT SAVED AT SECTOR ${mission.stage + 1}/5`;
     $('end-stats').innerHTML =
       `<div><b>SCORE</b>${s.score.toLocaleString()} (MAX x${Math.max(1, s.maxCombo)})</div>` +
-      `<div><b>TIME</b>${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')}</div>` +
+      `<div><b>TIME</b>${fmtTime(s.time)}${c.bestTime > 0 ? ` · BEST ${fmtTime(c.bestTime)}` : ''}</div>` +
       `<div><b>KILLS / CRITS</b>${s.kills} / ${s.crits}</div>` +
       `<div><b>ACCURACY</b>${acc}%</div>` +
-      `<div><b>DAMAGE TAKEN</b>${Math.round(s.damageTaken)}</div>`;
+      `<div><b>DAMAGE TAKEN</b>${Math.round(s.damageTaken)}</div>` +
+      `<div><b>SALVAGE SCRAP</b>${hangar.scrap.toLocaleString()} TOTAL</div>`;
     ($('btn-restart') as HTMLElement).textContent = win ? 'PLAY AGAIN' : currentMode === 'campaign' ? 'REDEPLOY CHECKPOINT' : 'TRY AGAIN';
     const revBtn = $('btn-revive') as HTMLButtonElement;
     revBtn.disabled = false;
@@ -408,8 +532,12 @@ async function boot() {
     const latSpeed = player.vel.x * rightX + player.vel.z * rightZ;
     player.rig.update(rawDt, player.pos, player.body.height, fx.shake, false, player.body.boneWorld('Head', new THREE.Vector3()).add(new THREE.Vector3(0, 0.6, 0)), latSpeed * 0.0012);
     embers.pos.copy(player.pos);
+    emberEmitter.scale = playing ? (mission.stage >= 4 ? 2.4 : mission.stage >= 2 ? 1.55 : 0.85) : 0.9;
     fx.ambient(dt, player.pos);
     const nowSec = performance.now() / 1000;
+    atmosphereMood.update(rawDt, playing ? mission.stage : 0, !!(mission.boss?.alive && mission.boss.phase === 2));
+    searchlights.update(nowSec);
+    dropship.update(dt);
     scatter.update(nowSec);
     sunShafts.update(nowSec);
     level.update(nowSec, playing ? hud.getWaypoint() : null, renderer.camera.position);

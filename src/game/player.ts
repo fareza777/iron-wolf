@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { later } from '../core/schedule';
 import { MechBody } from './mech';
 import { CameraRig } from './camera';
-import type { Damageable, Game } from './context';
+import type { Damageable, Game, PrimaryWeaponId } from './context';
 import type { Projectiles } from './projectiles';
 import { PLAYER, WEAPONS, WORLD } from '../config';
 import { heightAt } from '../world/terrain';
@@ -44,6 +44,8 @@ export class Player implements Damageable {
   overdriveT = 0;
   lockTarget: Damageable | null = null;
   lockProgress = 0;
+  primaryWeapon: PrimaryWeaponId = 'autocannon';
+  onWeaponChange?: (w: PrimaryWeaponId) => void;
   readonly aimPoint = new THREE.Vector3();
   aimAssist = false;
   private engine?: { set: (v: number, r?: number) => void; stop: () => void };
@@ -365,6 +367,13 @@ export class Player implements Damageable {
     this.body.rig.aimPitch = this.controllable ? Math.atan2(ad.y, Math.hypot(ad.x, ad.z)) : 0;
     this.updateLock(rayStart, vDir, dt);
 
+    // --- weapon switching (1 = AC/20 Autocannon, 2 = HV Rail-Rifle, 3 = M-6 Flak Scatter)
+    if (canAct) {
+      if (inp.hit('Digit1') && this.primaryWeapon !== 'autocannon') this.setPrimaryWeapon('autocannon');
+      else if (inp.hit('Digit2') && this.primaryWeapon !== 'railrifle') this.setPrimaryWeapon('railrifle');
+      else if (inp.hit('Digit3') && this.primaryWeapon !== 'flak') this.setPrimaryWeapon('flak');
+    }
+
     // --- weapons & heat
     this.cannonT -= dt; this.missileCd = Math.max(0, this.missileCd - dt); this.laserCd = Math.max(0, this.laserCd - dt);
     if (canAct && inp.lmb && this.cannonT <= 0) this.fireCannon();
@@ -448,15 +457,64 @@ export class Player implements Damageable {
     }
   }
 
+  setPrimaryWeapon(w: PrimaryWeaponId, silent = false) {
+    this.primaryWeapon = w;
+    this.cannonT = Math.min(this.cannonT, 0.15);
+    this.onWeaponChange?.(w);
+    if (!silent) this.g.audio.play('ui_beep', { volume: 0.45, rate: w === 'railrifle' ? 1.5 : w === 'flak' ? 0.95 : 1.2 });
+  }
+
   private fireCannon() {
     const g = this.g, w = WEAPONS.cannon;
-    this.cannonT = 1 / (w.rate * g.mods.cannonRate);
     const from = this.muzzle('cannon', new THREE.Vector3());
     this.cannonSide ^= 1;
-    const dir = this.aimPoint.clone().sub(from).normalize();
+    const baseDir = this.aimPoint.clone().sub(from).normalize();
+    const oc = this.overcharged ? 1.25 : 1;
+
+    if (this.primaryWeapon === 'railrifle') {
+      // HV Rail-Rifle: instant hypersonic hitscan slug, deadly weakpoint crits & 2.2x boss stagger!
+      this.cannonT = 0.72 / g.mods.cannonRate;
+      const dmg = 112 * g.mods.cannonDmg * oc;
+      const rr = this.proj.beam(from.clone().addScaledVector(baseDir, 1.4), baseDir, 540, dmg, 'player', this.overcharged ? 0xffaa44 : 0x8be8ff, 0.44, 0.18, undefined, true, 2.2);
+      if (rr.hit?.target && rr.hit.target.critY && rr.hit.point.y >= rr.hit.target.critY()) g.fx.critBurst(rr.hit.point);
+      g.fx.muzzle(from.clone().addScaledVector(baseDir, 1.3), baseDir, 1.55, 0x8be8ff);
+      this.body.rig.kick(0, 1.15);
+      g.audio.play('laser', { volume: 0.7, rate: 1.55 });
+      g.audio.play('cannon', { volume: 0.48, rate: 0.72 });
+      g.fx.shake = Math.max(g.fx.shake, this.rig.cockpit ? 0.34 : 0.22);
+      this.rig.fovKick = Math.min(this.rig.fovKick + 1.4, 4);
+      if (this.overdriveT <= 0) this.heat += 11.5;
+      return;
+    }
+
+    if (this.primaryWeapon === 'flak') {
+      // M-6 Flak Scatter: 6 heavy shrapnel slugs with crisp spread for drone swarms & close brawling
+      this.cannonT = 0.56 / g.mods.cannonRate;
+      const pelletDmg = 21 * g.mods.cannonDmg * oc;
+      for (let i = 0; i < 6; i++) {
+        const dir = baseDir.clone();
+        dir.x += (Math.random() - 0.5) * 0.075;
+        dir.y += (Math.random() - 0.5) * 0.055;
+        dir.z += (Math.random() - 0.5) * 0.075;
+        dir.normalize();
+        this.proj.shell(from.clone().addScaledVector(dir, 1.5), dir.multiplyScalar(225), pelletDmg, 'player', this.overcharged ? 0xff8030 : 0xffbe55, 0.34, 1.15);
+      }
+      g.fx.muzzle(from.clone().addScaledVector(baseDir, 1.3), baseDir, 1.65, 0xffaa44);
+      this.body.rig.kick(0, 1.05);
+      g.audio.play('cannon', { volume: 0.72, rate: 0.82 });
+      g.fx.shake = Math.max(g.fx.shake, this.rig.cockpit ? 0.3 : 0.19);
+      this.rig.fovKick = Math.min(this.rig.fovKick + 1.1, 3.2);
+      if (this.overdriveT <= 0) this.heat += 8.5;
+      g.stats.shots++;
+      return;
+    }
+
+    // Default: AC/20 Autocannon
+    this.cannonT = 1 / (w.rate * g.mods.cannonRate);
+    const dir = baseDir;
     dir.x += (Math.random() - 0.5) * w.spread * 2; dir.y += (Math.random() - 0.5) * w.spread * 2; dir.z += (Math.random() - 0.5) * w.spread * 2;
     dir.normalize();
-    const dmg = w.damage * g.mods.cannonDmg * (this.overcharged ? 1.25 : 1);
+    const dmg = w.damage * g.mods.cannonDmg * oc;
     this.proj.shell(from.clone().addScaledVector(dir, 1.5), dir.clone().multiplyScalar(w.speed), dmg, 'player', this.overcharged ? 0xff9f45 : 0xffd27a);
     g.fx.muzzle(from.clone().addScaledVector(dir, 1.2), dir, 1.2);
     this.body.rig.kick(0, 0.7);

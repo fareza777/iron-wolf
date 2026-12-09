@@ -1,6 +1,28 @@
 import * as THREE from 'three';
+import type { DamageKind } from '../game/context';
 
 const $ = (id: string) => document.getElementById(id)!;
+
+const PORTRAIT_SVG: Record<string, string> = {
+  HASK: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M10 38 C10 29 14 25 24 25 C34 25 38 29 38 38 Z" fill="rgba(255,181,71,0.16)" stroke="#ffb547" stroke-width="1.4"/><rect x="14" y="10" width="20" height="16" rx="5" fill="rgba(20,24,28,0.9)" stroke="#ffb547" stroke-width="1.4"/><path d="M16 17 H32 V21 H16 Z" fill="#ffb547" opacity="0.85"/><path d="M11 16 V23 M37 16 V23 M37 22 L30 25" stroke="#ffb547" stroke-width="1.6" fill="none"/></svg>`,
+  MARA: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M9 38 C10 29 15 26 24 26 C33 26 38 29 39 38 Z" fill="rgba(127,227,255,0.15)" stroke="#7fe3ff" stroke-width="1.4"/><path d="M15 11 L24 8 L33 11 L35 23 L24 27 L13 23 Z" fill="rgba(16,24,30,0.92)" stroke="#7fe3ff" stroke-width="1.4"/><path d="M16 16 L24 19 L32 16 L31 20 L24 22 L17 20 Z" fill="#7fe3ff" opacity="0.9"/></svg>`,
+  VARN: `<svg viewBox="0 0 48 48" width="42" height="42"><path d="M8 38 L13 26 L24 24 L35 26 L40 38 Z" fill="rgba(255,64,40,0.18)" stroke="#ff4028" stroke-width="1.5"/><path d="M13 10 L24 7 L35 10 L36 22 L24 26 L12 22 Z" fill="rgba(24,14,14,0.95)" stroke="#ff4028" stroke-width="1.5"/><path d="M15 16 L23 18 L17 20 Z M33 16 L25 18 L31 20 Z" fill="#ff3820"/></svg>`,
+};
+
+interface DmgFloat {
+  el: HTMLElement;
+  worldPos: THREE.Vector3;
+  age: number;
+  maxAge: number;
+  ox: number;
+  oy: number;
+}
+interface DmgPending {
+  pos: THREE.Vector3;
+  sum: number;
+  kind: DamageKind;
+  t: number;
+}
 
 export interface RadarBlip { x: number; z: number; kind: 'drone' | 'tank' | 'scout' | 'boss' | 'repair' | 'overdrive' | 'relay' | 'turret' }
 export interface LockInfo { pos: THREE.Vector3; done: boolean; name: string; hpFrac: number; dist: number; progress: number }
@@ -9,7 +31,11 @@ export class Hud {
   private root = $('hud');
   private radarCtx = ($('radar') as HTMLCanvasElement).getContext('2d')!;
   private radioTimer = 0;
-  private radioQueue: { name: string; text: string; dur: number }[] = [];
+  private radioQueue: { name: string; text: string; dur: number; voiceId?: string }[] = [];
+  onRadioVoice?: (voiceId: string) => void;
+  private dmgFloats: DmgFloat[] = [];
+  private dmgPending = new Map<object, DmgPending>();
+  private _proj = new THREE.Vector3();
   private warnTimer = 0;
   private hitTimer = 0;
   private critTimer = 0;
@@ -36,8 +62,70 @@ export class Hud {
   }
   objectiveSilent(text: string) { $('obj-text').textContent = text; }
 
-  radio(name: string, text: string, dur = 4) { this.radioQueue.push({ name, text, dur }); }
+  radio(name: string, text: string, dur = 4, voiceId?: string) { this.radioQueue.push({ name, text, dur, voiceId }); }
   clearRadio() { this.radioQueue.length = 0; this.radioTimer = 0; $('radio').classList.add('hidden'); }
+
+  /** Refined, non-gaudy military damage telemetry (aggregates rapid hits per target over 135ms). */
+  pushDamageNumber(target: object, worldPos: THREE.Vector3, amount: number, kind: DamageKind = 'normal') {
+    if (amount < 4) return;
+    const prev = this.dmgPending.get(target);
+    if (prev) {
+      prev.sum += amount;
+      prev.pos.copy(worldPos);
+      if (kind === 'crit' || kind === 'blast' || kind === 'stagger') prev.kind = kind;
+    } else {
+      this.dmgPending.set(target, { pos: worldPos.clone(), sum: amount, kind, t: 0.135 });
+    }
+  }
+
+  private spawnDamageFloat(worldPos: THREE.Vector3, amount: number, kind: DamageKind) {
+    const layer = $('dmg-layer');
+    if (!layer) return;
+    while (this.dmgFloats.length >= 12) {
+      const old = this.dmgFloats.shift()!;
+      old.el.remove();
+    }
+    const el = document.createElement('div');
+    const val = Math.round(amount);
+    el.className = `df df-${kind}`;
+    el.innerHTML = kind === 'crit' && val >= 35 ? `<i class="df-tag">CRIT</i>${val}` : `${val}`;
+    layer.appendChild(el);
+    this.dmgFloats.push({
+      el,
+      worldPos: worldPos.clone(),
+      age: 0,
+      maxAge: kind === 'crit' || kind === 'blast' ? 0.64 : 0.52,
+      ox: (Math.random() - 0.5) * 44,
+      oy: -16 - Math.random() * 14,
+    });
+  }
+
+  private updateDamageFloats(dt: number, cam: THREE.Camera) {
+    for (const [k, p] of this.dmgPending) {
+      p.t -= dt;
+      if (p.t <= 0) {
+        this.spawnDamageFloat(p.pos, p.sum, p.kind);
+        this.dmgPending.delete(k);
+      }
+    }
+    for (let i = this.dmgFloats.length - 1; i >= 0; i--) {
+      const f = this.dmgFloats[i];
+      f.age += dt;
+      if (f.age >= f.maxAge) {
+        f.el.remove();
+        this.dmgFloats.splice(i, 1);
+        continue;
+      }
+      const p = this._proj.copy(f.worldPos).project(cam);
+      if (p.z > 1) { f.el.style.opacity = '0'; continue; }
+      const u = f.age / f.maxAge;
+      const sx = (p.x * 0.5 + 0.5) * innerWidth + f.ox;
+      const sy = (-p.y * 0.5 + 0.5) * innerHeight + f.oy - u * 24;
+      const alpha = u < 0.14 ? u / 0.14 : Math.max(0, 1 - (u - 0.35) / 0.65);
+      f.el.style.transform = `translate3d(${sx.toFixed(1)}px,${sy.toFixed(1)}px,0) translate(-50%,-50%)`;
+      f.el.style.opacity = alpha.toFixed(2);
+    }
+  }
 
   warn(text: string, dur: number) { $('warning').textContent = text; $('warning').classList.remove('hidden'); this.warnTimer = dur; }
 
@@ -70,10 +158,16 @@ export class Hud {
     if (relAngle !== undefined) { this.dmgDirAngle = relAngle; this.dmgDirTimer = 0.75; }
   }
 
-  boss(show: boolean, frac = 1, name?: string) {
-    $('boss').classList.toggle('hidden', !show);
+  boss(show: boolean, frac = 1, name?: string, staggerFrac = 0, staggered = false) {
+    const el = $('boss');
+    el.classList.toggle('hidden', !show);
+    el.classList.toggle('staggered', staggered);
     if (name) $('boss-name').textContent = name;
     ($('boss-fill') as HTMLElement).style.width = `${Math.max(0, Math.min(1, frac)) * 100}%`;
+    const sf = $('boss-stagger-fill') as HTMLElement | null;
+    if (sf) sf.style.width = `${Math.max(0, Math.min(1, staggerFrac)) * 100}%`;
+    const st = $('boss-stagger-tag');
+    if (st) st.textContent = staggered ? 'ARMOR BREACHED · 1.8x DMG' : 'STAGGER';
   }
 
   setWaypoint(p: THREE.Vector3 | null) { this.waypoint = p; }
@@ -133,8 +227,14 @@ export class Hud {
     if (this.radioTimer > 0) { this.radioTimer -= dt; if (this.radioTimer <= 0) $('radio').classList.add('hidden'); }
     if (this.radioTimer <= 0 && this.radioQueue.length) {
       const r = this.radioQueue.shift()!;
-      $('radio-name').textContent = r.name; $('radio-text').textContent = r.text;
-      $('radio').classList.remove('hidden'); this.radioTimer = r.dur;
+      const box = $('radio');
+      $('radio-name').textContent = r.name === 'HASK' ? 'CMDR. HASK · LONG NIGHT' : r.name === 'MARA' ? 'CAPT. MARA · WOLF-1' : r.name === 'VARN' ? 'OVERLORD VARN · DOMINION' : r.name;
+      $('radio-text').textContent = r.text;
+      const port = $('radio-portrait');
+      if (port) port.innerHTML = PORTRAIT_SVG[r.name] ?? PORTRAIT_SVG.HASK;
+      box.dataset.who = r.name.toLowerCase();
+      box.classList.remove('hidden'); this.radioTimer = r.dur;
+      if (r.voiceId) this.onRadioVoice?.(r.voiceId);
     }
     if (this.warnTimer > 0) { this.warnTimer -= dt; if (this.warnTimer <= 0) $('warning').classList.add('hidden'); }
     if (this.hitTimer > 0) { this.hitTimer -= dt; if (this.hitTimer <= 0) $('hitmarker').classList.remove('on', 'crit'); }
@@ -167,6 +267,7 @@ export class Hud {
       } else lock.classList.add('hidden');
     } else lock.classList.add('hidden');
 
+    this.updateDamageFloats(dt, s.camera);
     this.updateCompass(s.yaw, s.playerPos);
     this.drawRadar(s.playerPos, s.yaw, s.legYaw, s.blips);
   }
@@ -211,18 +312,40 @@ export class Hud {
     for (const b of blips) {
       const [bx, by] = toRadar(b.x, b.z);
       if (b.kind === 'repair') {
-        ctx.fillStyle = '#4bff9e'; ctx.fillRect(bx - 3, by - 3, 6, 6);
+        // Emerald '+' cross
+        ctx.strokeStyle = '#4bff9e'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(bx - 4, by); ctx.lineTo(bx + 4, by); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by + 4); ctx.stroke();
       } else if (b.kind === 'overdrive') {
-        ctx.fillStyle = '#7fe3ff'; ctx.fillRect(bx - 3.5, by - 3.5, 7, 7);
+        // Cyan diamond
+        ctx.fillStyle = '#7fe3ff';
+        ctx.beginPath(); ctx.moveTo(bx, by - 4.5); ctx.lineTo(bx + 4.5, by); ctx.lineTo(bx, by + 4.5); ctx.lineTo(bx - 4.5, by); ctx.closePath(); ctx.fill();
       } else if (b.kind === 'boss') {
+        // Crimson crosshair diamond (Boss / Ironclad)
         ctx.fillStyle = '#ff2818';
         ctx.beginPath(); ctx.moveTo(bx, by - 7); ctx.lineTo(bx + 7, by); ctx.lineTo(bx, by + 7); ctx.lineTo(bx - 7, by); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(bx - 4, by); ctx.lineTo(bx + 4, by); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by + 4); ctx.stroke();
       } else if (b.kind === 'relay') {
-        ctx.fillStyle = '#ff6a30';
-        ctx.fillRect(bx - 4, by - 4, 8, 8);
+        // Pulsing orange relay box with inner core
+        ctx.strokeStyle = '#ff6a30'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx - 4.5, by - 4.5, 9, 9);
+        ctx.fillStyle = '#ffb547'; ctx.fillRect(bx - 1.5, by - 1.5, 3, 3);
+      } else if (b.kind === 'drone') {
+        // Sharp yellow-amber triangle
+        ctx.fillStyle = '#ffd55a';
+        ctx.beginPath(); ctx.moveTo(bx, by - 3.6); ctx.lineTo(bx + 3.4, by + 2.8); ctx.lineTo(bx - 3.4, by + 2.8); ctx.closePath(); ctx.fill();
+      } else if (b.kind === 'tank') {
+        // Armored orange rectangle
+        ctx.fillStyle = '#ff7d30';
+        ctx.fillRect(bx - 4.5, by - 2.6, 9, 5.2);
+      } else if (b.kind === 'turret') {
+        // Hollow tactical diamond
+        ctx.strokeStyle = '#ff9944'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(bx, by - 3.8); ctx.lineTo(bx + 3.8, by); ctx.lineTo(bx, by + 3.8); ctx.lineTo(bx - 3.8, by); ctx.closePath(); ctx.stroke();
       } else {
-        ctx.fillStyle = b.kind === 'drone' ? '#ffda55' : b.kind === 'tank' ? '#ff7d30' : b.kind === 'turret' ? '#ff9944' : '#ff3a28';
-        ctx.beginPath(); ctx.arc(bx, by, b.kind === 'drone' ? 3 : 4.2, 0, Math.PI * 2); ctx.fill();
+        // Scout mech crimson chevron
+        ctx.strokeStyle = '#ff3a28'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(bx - 4, by - 2); ctx.lineTo(bx, by + 3.5); ctx.lineTo(bx + 4, by - 2); ctx.stroke();
       }
     }
 

@@ -296,7 +296,7 @@ export class Effects {
     return e;
   }
   addSmokeColumn(pos: THREE.Vector3, scale = 1, life = Infinity) { this.emitters.push({ pos: pos.clone(), kind: 'smoke', scale, acc: 0, life }); }
-  addEmbers(pos: THREE.Vector3, scale = 1) { this.emitters.push({ pos, kind: 'embers', scale, acc: 0, life: Infinity }); }
+  addEmbers(pos: THREE.Vector3, scale = 1) { const e: Emitter = { pos, kind: 'embers', scale, acc: 0, life: Infinity }; this.emitters.push(e); return e; }
 
   update(dt: number, camPos: THREE.Vector3) {
     this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -330,10 +330,10 @@ export class Effects {
             color: new THREE.Color(c * 1.15, c * 1.05, c * 0.95), colorEnd: 0x8e847a, alpha: 0.38, alphaEnd: 0, drag: 0.12, rotVel: rnd(-0.12, 0.12), fadeIn: 1.4 });
         }
       } else {
-        const rate = 0.12;
+        const rate = 0.14 / Math.max(0.4, s);
         while (e.acc > rate) {
           e.acc -= rate;
-          this.sparks.spawn({ pos: e.pos.clone().add(V().set(rnd(-28, 28), rnd(1, 9), rnd(-28, 28))), vel: V().set(rnd(1.5, 3.5), rnd(0.4, 1.6), rnd(-1, 1)), life: rnd(2.5, 5), size: 0.09, color: 0xff9e44, alpha: 1.5, alphaEnd: 0, stretch: 0.02 });
+          this.sparks.spawn({ pos: e.pos.clone().add(V().set(rnd(-30, 30), rnd(1, 10), rnd(-30, 30))), vel: V().set(rnd(1.5, 4.2) * Math.max(1, s * 0.7), rnd(0.5, 2.0), rnd(-1.2, 1.2)), life: rnd(2.5, 5), size: 0.095, color: 0xff9e44, alpha: 1.5, alphaEnd: 0, stretch: 0.025 });
         }
       }
     }

@@ -13,6 +13,7 @@
     <div class="brand"><span class="brand-top">IRON</span><span class="brand-bottom">WOLF</span></div>
     <div class="load-bar"><div id="load-fill"></div></div>
     <div id="load-text">INITIALIZING NEURAL LINK…</div>
+    <div class="load-intel">2187 · TESSARACT — WHOEVER HOLDS KESSEL'S WATER SPIRES HOLDS LIFE.</div>
   </div>
 
   <div id="title" class="screen hidden">
@@ -26,11 +27,12 @@
         <button id="btn-bossrush" class="btn btn-red">BOSS RUSH <small>3 TITANS</small></button>
       </div>
       <div class="sub-row">
+        <button id="btn-hangar" class="btn btn-alt">MECH HANGAR <small id="title-scrap">0 SCRAP</small></button>
         <button id="btn-settings" class="btn btn-alt">SETTINGS &amp; QUALITY</button>
       </div>
       <div class="controls">
         <div><b>WASD</b> Move / Strafe</div><div><b>MOUSE</b> Torso / Aim</div>
-        <div><b>LMB</b> AC/20 Cannon</div><div><b>RMB</b> LRM-12 Missiles</div>
+        <div><b>1 / 2 / 3</b> Primary Weapon</div><div><b>RMB</b> LRM-12 Missiles</div>
         <div><b>E</b> ER Heavy Laser</div><div><b>Q</b> Thruster Dash</div>
         <div><b>R</b> Coolant Vent</div><div><b>SPACE</b> Jump Jets</div>
         <div><b>SHIFT</b> Sprint</div><div><b>V</b> Cockpit / Chase</div>
@@ -41,7 +43,8 @@
   <div id="hud" class="hidden">
     <div id="cinebars"><div class="bar top"></div><div class="bar bottom"></div></div>
     <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div><div id="hitmarker"></div><div id="dmg-dir"></div></div>
-    <div id="crit-pop">CRIT!</div>
+    <div id="dmg-layer"></div>
+    <div id="crit-pop">CRIT</div>
     <div id="lock" class="hidden">
       <svg id="lock-svg" viewBox="-60 -60 120 120" width="120" height="120">
         <g id="lock-spin"><circle r="44" class="lk-ring" /><circle r="44" class="lk-ticks" /></g>
@@ -64,20 +67,31 @@
       <div class="obj-label" id="sector-label">SECTOR 1/5</div>
       <div id="obj-text"></div>
     </div>
-    <div id="radio" class="hidden"><div id="radio-name"></div><div id="radio-text"></div></div>
+    <div id="radio" class="hidden" data-who="hask">
+      <div id="radio-portrait"></div>
+      <div class="radio-body">
+        <div class="radio-head"><span id="radio-name"></span><span class="radio-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div id="radio-text"></div>
+      </div>
+    </div>
     <div id="status">
       <div class="stat"><span>ARMOR</span><div class="meter"><div id="armor-fill"></div></div></div>
       <div class="stat"><span>HEAT</span><div class="meter heat"><div id="heat-fill"></div></div><em id="overcharge-tag" class="hidden">+25%</em></div>
       <div class="stat"><span>JETS</span><div class="meter jets"><div id="jet-fill"></div></div></div>
     </div>
     <div id="weapons">
-      <div class="wpn" id="w-cannon"><b>LMB</b> AC/20 AUTOCANNON</div>
+      <div class="wpn-tabs" id="wpn-tabs"><span data-w="autocannon" class="active">1 AC/20</span><span data-w="railrifle">2 RAIL</span><span data-w="flak">3 FLAK</span></div>
+      <div class="wpn" id="w-cannon"><b>LMB</b> <span id="cannon-name">AC/20 AUTOCANNON</span></div>
       <div class="wpn" id="w-missile"><b>RMB</b> LRM-12 SALVO <i id="missile-cd"></i></div>
       <div class="wpn" id="w-laser"><b>E</b> ER HEAVY LASER <i id="laser-cd"></i></div>
       <div class="wpn" id="w-dash"><b>Q</b> THRUSTER DASH <i id="dash-cd"></i></div>
       <div class="wpn" id="w-vent"><b>R</b> COOLANT VENT <i id="vent-cd"></i></div>
     </div>
-    <div id="boss" class="hidden"><div id="boss-name">WARLORD-CLASS ASSAULT MECH</div><div class="meter boss"><div id="boss-fill"></div></div></div>
+    <div id="boss" class="hidden">
+      <div id="boss-name">WARLORD-CLASS ASSAULT MECH</div>
+      <div class="meter boss"><div id="boss-fill"></div></div>
+      <div class="boss-stagger-row"><div class="meter stagger"><div id="boss-stagger-fill"></div></div><span id="boss-stagger-tag">STAGGER</span></div>
+    </div>
     <div id="obj-marker" class="hidden"><svg viewBox="-20 -20 40 40" width="40" height="40"><path d="M0 -15 L12 0 L0 15 L-12 0 Z" class="om-o"/><path d="M0 -7 L6 0 L0 7 L-6 0 Z" class="om-i"/></svg><i class="om-arrow"></i><span id="obj-label">OBJECTIVE</span><span id="obj-dist"></span></div>
     <div id="compass"><div id="compass-strip"></div><div id="waypoint"></div></div>
     <div id="warning" class="hidden"></div>
@@ -94,6 +108,25 @@
       <div class="upg-title" id="upg-title">FIELD UPGRADE POD</div>
       <div class="upg-sub">SELECT ONE TACTICAL MODIFICATION (CLICK OR PRESS 1 / 2 / 3)</div>
       <div id="upg-cards" class="upg-cards"></div>
+    </div>
+  </div>
+
+  <!-- Permanent Hangar & Loadout Modal (100% deterministic Salvage Scrap progression) -->
+  <div id="hangar" class="hidden">
+    <div class="hgr-panel">
+      <div class="hgr-head">
+        <div><div class="set-title">MECH HANGAR · WLF-7 IRONWOLF</div><div class="hgr-sub">EARN SALVAGE SCRAP IN CAMPAIGN, SURVIVAL &amp; BOSS RUSH</div></div>
+        <div class="hgr-scrap"><span id="hgr-scrap-val">0</span> SCRAP</div>
+      </div>
+      <div class="hgr-sec-title">PRIMARY ARMAMENT (ALSO SWITCHABLE IN COMBAT WITH 1 / 2 / 3)</div>
+      <div id="hgr-weapons" class="hgr-grid-3"></div>
+      <div class="hgr-sec-title">CHASSIS PERMANENT UPGRADES</div>
+      <div id="hgr-upgrades" class="hgr-grid-2"></div>
+      <div class="hgr-sec-title">ARMOR COATING (LIVE PREVIEW)</div>
+      <div id="hgr-paints" class="hgr-grid-3"></div>
+      <div class="set-actions">
+        <button id="btn-hangar-close" class="btn">DONE</button>
+      </div>
     </div>
   </div>
 

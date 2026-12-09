@@ -9,6 +9,8 @@ import type { Hud } from '../ui/hud';
 
 export type Team = 'player' | 'enemy';
 export type GameMode = 'campaign' | 'survival' | 'bossrush';
+export type DamageKind = 'normal' | 'crit' | 'blast' | 'stagger';
+export type PrimaryWeaponId = 'autocannon' | 'railrifle' | 'flak';
 
 export interface PlayerMods {
   cannonDmg: number;
@@ -42,7 +44,7 @@ export interface Damageable {
   center(out: THREE.Vector3): THREE.Vector3;
   /** Optional world Y threshold above which hits count as critical weakpoint strikes. */
   critY?(): number;
-  damage(amount: number, at: THREE.Vector3): void;
+  damage(amount: number, at: THREE.Vector3, isCrit?: boolean, staggerMul?: number): void;
 }
 
 export interface GameStats {
@@ -79,5 +81,6 @@ export interface Game {
   mods: PlayerMods;
   onKill?: (name: string, boss: boolean, score?: number) => void;
   onCrit?: (pos: THREE.Vector3, dmg: number) => void;
+  onDamageNumber?: (target: Damageable, pos: THREE.Vector3, dmg: number, kind: DamageKind) => void;
   stats: GameStats;
 }

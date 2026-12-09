@@ -13,6 +13,8 @@ export class Audio {
   private ambBus: GainNode;
   private ambVol: GainNode;
   private buffers = new Map<string, AudioBuffer[]>();
+  private voiceCache = new Map<string, AudioBuffer>();
+  private voiceSrc: AudioBufferSourceNode | null = null;
   private listenerPos = new THREE.Vector3();
   private lastPlay = new Map<string, number>();
   muted = false;
@@ -167,4 +169,37 @@ export class Audio {
   }
 
   setIntensity(v: number) { this.ambBus.gain.setTargetAtTime(0.35 + v * 0.35, this.ctx.currentTime, 1.5); }
+
+  /** Plays a radio-filtered voice line on demand with a crisp cockpit static squelch (lazy cached, zero boot delay). */
+  async playVoice(id: string) {
+    if (this.muted || this.adMuted) return;
+    try {
+      if (this.voiceSrc) { try { this.voiceSrc.stop(); } catch { /* ignore */ } this.voiceSrc = null; }
+      // Tiny 35ms radio squelch burst
+      const ctx = this.ctx, t0 = ctx.currentTime;
+      const slen = Math.floor(ctx.sampleRate * 0.04);
+      const sbuf = ctx.createBuffer(1, slen, ctx.sampleRate);
+      const sd = sbuf.getChannelData(0);
+      for (let i = 0; i < slen; i++) sd[i] = (Math.random() * 2 - 1) * 0.14 * (1 - i / slen);
+      const squelch = ctx.createBufferSource(); squelch.buffer = sbuf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 1.8;
+      squelch.connect(bp).connect(this.sfx); squelch.start(t0);
+
+      let buf = this.voiceCache.get(id);
+      if (!buf) {
+        const res = await fetch(`audio/voice/${id}.mp3`);
+        if (!res.ok) return;
+        buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        this.voiceCache.set(id, buf);
+      }
+      if (this.muted || this.adMuted) return;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = 1.05;
+      src.connect(g).connect(this.sfx);
+      src.start();
+      this.voiceSrc = src;
+    } catch { /* fallback silently to subtitle text */ }
+  }
 }

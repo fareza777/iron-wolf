@@ -3,7 +3,7 @@ import type { Damageable, Game, Team } from './context';
 import { heightAt, normalAt } from '../world/terrain';
 import { BeamFx } from '../vfx/beam';
 
-interface Bullet { pos: THREE.Vector3; vel: THREE.Vector3; dmg: number; team: Team; life: number; kind: 'shell' | 'bolt'; color: number; size: number }
+interface Bullet { pos: THREE.Vector3; vel: THREE.Vector3; dmg: number; team: Team; life: number; kind: 'shell' | 'bolt'; color: number; size: number; staggerMul: number }
 interface Missile { pos: THREE.Vector3; vel: THREE.Vector3; dmg: number; team: Team; life: number; target?: Damageable; aim: THREE.Vector3; turn: number; speed: number; wobble: number; arm: number }
 
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), tmpC = new THREE.Vector3();
@@ -25,18 +25,18 @@ export class Projectiles {
     g.scene.add(this.missileMesh);
   }
 
-  shell(pos: THREE.Vector3, vel: THREE.Vector3, dmg: number, team: Team, color = 0xffd27a, size = 0.4) {
-    this.bullets.push({ pos: pos.clone(), vel: vel.clone(), dmg, team, life: 2.5, kind: 'shell', color, size });
+  shell(pos: THREE.Vector3, vel: THREE.Vector3, dmg: number, team: Team, color = 0xffd27a, size = 0.4, staggerMul = 1) {
+    this.bullets.push({ pos: pos.clone(), vel: vel.clone(), dmg, team, life: 2.5, kind: 'shell', color, size, staggerMul });
   }
   bolt(pos: THREE.Vector3, vel: THREE.Vector3, dmg: number, team: Team, color = 0xff3a20, size = 0.9) {
-    this.bullets.push({ pos: pos.clone(), vel: vel.clone(), dmg, team, life: 4, kind: 'bolt', color, size });
+    this.bullets.push({ pos: pos.clone(), vel: vel.clone(), dmg, team, life: 4, kind: 'bolt', color, size, staggerMul: 1 });
   }
   missile(pos: THREE.Vector3, dir: THREE.Vector3, dmg: number, team: Team, target: Damageable | undefined, aim: THREE.Vector3, speed = 70, turn = 3) {
     this.missiles.push({ pos: pos.clone(), vel: dir.clone().multiplyScalar(speed * 0.35), dmg, team, life: 7, target, aim: aim.clone(), turn, speed, wobble: Math.random() * 10, arm: 0.25 });
   }
 
   /** Instant hit-scan beam with visual. Returns hit point. */
-  beam(from: THREE.Vector3, dir: THREE.Vector3, range: number, dmg: number, team: Team, color: number, width: number, dur = 0.12, key?: string, countAccuracy = false) {
+  beam(from: THREE.Vector3, dir: THREE.Vector3, range: number, dmg: number, team: Team, color: number, width: number, dur = 0.12, key?: string, countAccuracy = false, staggerMul = 1) {
     if (team === 'player' && countAccuracy) this.g.stats.shots++;
     const hit = this.raycast(from, dir, range, team);
     const end = hit ? hit.point : from.clone().addScaledVector(dir, range);
@@ -46,8 +46,11 @@ export class Projectiles {
       if (hit.target && dmg > 0) {
         const crit = team === 'player' && !!hit.target.critY && hit.point.y >= hit.target.critY();
         const finalDmg = crit ? dmg * this.g.mods.critMul : dmg;
-        hit.target.damage(finalDmg, hit.point);
-        if (team === 'player') this.registerPlayerHit(hit.target, crit, countAccuracy, hit.point, finalDmg);
+        hit.target.damage(finalDmg, hit.point, crit, staggerMul);
+        if (team === 'player') {
+          this.registerPlayerHit(hit.target, crit, countAccuracy, hit.point, finalDmg);
+          this.g.onDamageNumber?.(hit.target, hit.point, finalDmg, crit ? 'crit' : 'normal');
+        }
       }
       this.g.fx.impact(hit.point, hit.normal, !!hit.target?.metal, 1.4);
     }
@@ -108,9 +111,11 @@ export class Projectiles {
       const d = t.center(tmpC).distanceTo(pos) - t.radius;
       if (d < radius) {
         const mult = 1 - Math.max(0, d) / radius * 0.6;
-        t.damage(dmg * mult, pos);
+        const finalDmg = dmg * mult;
+        t.damage(finalDmg, pos, false, 1.25);
         if (team === 'player' || (team === 'all' && t.team === 'enemy')) {
           hitAny = true;
+          this.g.onDamageNumber?.(t, t.center(new THREE.Vector3()), finalDmg, 'blast');
           if (!t.alive) this.onPlayerHit?.(true, false);
         }
       }
@@ -131,8 +136,11 @@ export class Projectiles {
           if (hit.target) {
             const crit = b.team === 'player' && !!hit.target.critY && hit.point.y >= hit.target.critY();
             const dmg = crit ? b.dmg * this.g.mods.critMul : b.dmg;
-            hit.target.damage(dmg, hit.point);
-            if (b.team === 'player') this.registerPlayerHit(hit.target, crit, true, hit.point, dmg);
+            hit.target.damage(dmg, hit.point, crit, b.staggerMul);
+            if (b.team === 'player') {
+              this.registerPlayerHit(hit.target, crit, true, hit.point, dmg);
+              this.g.onDamageNumber?.(hit.target, hit.point, dmg, crit ? 'crit' : 'normal');
+            }
             if (crit) fx.critBurst(hit.point);
           }
           if (b.kind === 'shell') {

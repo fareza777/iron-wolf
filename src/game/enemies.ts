@@ -66,7 +66,7 @@ export abstract class Enemy implements Damageable {
     this.scoreValue = scoreValue;
   }
   abstract center(out: THREE.Vector3): THREE.Vector3;
-  damage(amount: number, _at: THREE.Vector3) {
+  damage(amount: number, _at: THREE.Vector3, _isCrit = false, _staggerMul = 1) {
     if (!this.alive) return;
     this.hp -= amount; this.flashT = 1;
     if (this.hp <= 0) {
@@ -421,6 +421,9 @@ export class WalkerMech extends Enemy {
   private rocketT = 6;
   private plasmaT = 4;
   private slamT = 9;
+  stagger = 0;
+  readonly maxStagger: number;
+  staggeredT = 0;
   intro = false;
   onPhase2?: () => void;
   private walk: number; private run: number;
@@ -432,6 +435,7 @@ export class WalkerMech extends Enemy {
     const score = tier === 'boss' ? 5000 : tier === 'ironclad' ? 2200 : 650;
     super(g, proj, player, hp, score);
     this.tier = tier;
+    this.maxStagger = tier === 'boss' ? 460 : tier === 'ironclad' ? 260 : 0;
     const asset = g.assets.get(tier === 'scout' ? 'scout_mech' : 'boss_mech') ?? g.assets.get('boss_mech')!;
     const height = tier === 'boss' ? 18 : tier === 'ironclad' ? 14.5 : 10;
     const tint = tier === 'ironclad' ? 0xc09888 : undefined;
@@ -456,10 +460,29 @@ export class WalkerMech extends Enemy {
   }
   center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + this.body.height * 0.6); }
   critY() { return this.pos.y + this.body.height * 0.74; }
-  override damage(amount: number, at: THREE.Vector3) {
+  get staggerFrac() { return this.maxStagger > 0 ? Math.min(1, this.stagger / this.maxStagger) : 0; }
+  override damage(amount: number, at: THREE.Vector3, isCrit = false, staggerMul = 1) {
     if (!this.alive) return;
-    this.body.recordImpact(at, Math.max(0, this.hp - amount) / this.maxHp, this.g.fx);
-    super.damage(amount, at);
+    const mult = this.staggeredT > 0 ? 1.8 : 1.0;
+    const finalAmt = amount * mult;
+    this.body.recordImpact(at, Math.max(0, this.hp - finalAmt) / this.maxHp, this.g.fx);
+    // Build armor stagger on Boss & Ironclad (weakpoints & heavy rail shots break poise fast!)
+    if (this.maxStagger > 0 && this.staggeredT <= 0 && !this.intro) {
+      this.stagger += amount * (isCrit ? 1.65 : 0.65) * staggerMul;
+      if (this.stagger >= this.maxStagger) {
+        this.stagger = this.maxStagger;
+        this.staggeredT = 3.2;
+        this.burst = 0;
+        this.body.rig.squash(0.85);
+        const c = this.center(new THREE.Vector3());
+        this.g.fx.electricArc(c, 20);
+        this.g.fx.ring(this.pos, 32, 0.5, 0x7fe3ff);
+        this.g.audio.play('explosion', { pos: c, volume: 0.95, rate: 1.45, range: 220 });
+        this.g.hitstop = 0.045;
+        this.g.hud.warn(`${this.label} STAGGERED — 1.8x DAMAGE!`, 2.2);
+      }
+    }
+    super.damage(finalAmt, at, isCrit, staggerMul);
   }
   private sync() { this.root.position.copy(this.pos); this.root.rotation.y = this.yaw; }
 
@@ -467,6 +490,20 @@ export class WalkerMech extends Enemy {
     this.flashT > 0 && this.body.flash(this.flashT);
     this.flashT = 0;
     if (!this.alive || this.intro) { this.body.setLocomotion(0, this.walk, this.run, dt); this.sync(); this.body.update(dt); return; }
+    // Armor Break / Staggered state: boss halts attacks and sparks violently for 3.2s
+    if (this.staggeredT > 0) {
+      this.staggeredT = Math.max(0, this.staggeredT - dt);
+      this.stagger = (this.staggeredT / 3.2) * this.maxStagger;
+      this.vel.multiplyScalar(Math.max(0, 1 - dt * 5));
+      this.body.setLocomotion(0, this.walk, this.run, dt);
+      this.sync();
+      this.body.setMotion(this.vel, true);
+      this.body.update(dt);
+      if (Math.random() < dt * 7) this.g.fx.electricArc(this.center(new THREE.Vector3()), 6);
+      return;
+    } else if (this.maxStagger > 0 && this.stagger > 0) {
+      this.stagger = Math.max(0, this.stagger - 16 * dt);
+    }
     const pp = this.player.pos;
     const toP = v2.subVectors(pp, this.pos).setY(0);
     const dist = toP.length();

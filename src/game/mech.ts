@@ -37,6 +37,7 @@ export class MechBody {
 
   private bones = new Map<string, THREE.Bone>();
   private mats: THREE.MeshStandardMaterial[] = [];
+  private baseColors: THREE.Color[] = [];
   private scorch: MechScorchUniforms;
   private hitSlot = 0;
   private lastSpallTier = 4;
@@ -89,6 +90,7 @@ export class MechBody {
         repairTripoTexture(mat, 'mech', false, [gb.min.y + gh * 0.02, gb.min.y + gh * 0.24], this.scorch);
         m.material = mat;
         this.mats.push(mat);
+        this.baseColors.push(mat.color.clone());
       }
     });
 
@@ -166,6 +168,14 @@ export class MechBody {
     }
     // Natural battle-damaged limp only when critically damaged (< 28% HP); cleared on heal!
     if (hpFrac < 0.28 && !this.rig.damagedLeg) this.rig.damagedLeg = 'L';
+  }
+
+  /** Applies a Hangar paint scheme cleanly onto the mech's armor materials. */
+  setPaintTint(hex: number) {
+    const tint = new THREE.Color(hex);
+    for (let i = 0; i < this.mats.length; i++) {
+      this.mats[i].color.copy(this.baseColors[i]).multiply(tint);
+    }
   }
 
   syncHealth(hpFrac: number) {
