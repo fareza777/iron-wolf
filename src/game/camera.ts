@@ -13,7 +13,6 @@ export class CameraRig {
   private pos = new THREE.Vector3();
   private look = new THREE.Vector3();
   private t = 0;
-  private bank = 0;
   fovKick = 0;
   private _aim = new THREE.Vector3();
   private _right = new THREE.Vector3();
@@ -66,11 +65,10 @@ export class CameraRig {
     if (this.stepDip > 0) { this.dipV -= this.stepDip * 9; this.stepDip = 0; }
     this.dipV += (-this.dipY * 90 - this.dipV * 14) * dt;
     this.dipY += this.dipV * dt;
-    this.bank += (THREE.MathUtils.clamp(strafeRoll, -0.045, 0.045) - this.bank) * Math.min(1, dt * 8);
+    void strafeRoll;
     if (this.cockpit && cockpitPos) {
       this.cam.position.copy(cockpitPos).setY(cockpitPos.y + this.dipY);
       this.cam.lookAt(this._lookAt.copy(cockpitPos).add(aim));
-      this.cam.rotateZ(this.bank * 0.7);
       this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 68 + this.fovKick, 1 - Math.exp(-dt * 9));
     } else {
       const right = this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -96,7 +94,6 @@ export class CameraRig {
       this.look.lerp(lookAt, snap ? 1 : 1 - Math.exp(-dt * 34));
       this.cam.position.copy(this.pos).setY(this.pos.y + this.dipY);
       this.cam.lookAt(this.look);
-      this.cam.rotateZ(this.bank);
       this.cam.fov = THREE.MathUtils.lerp(this.cam.fov, 58 + this.fovKick, 1 - Math.exp(-dt * 7));
     }
     this.fovKick *= Math.exp(-dt * 4.5);

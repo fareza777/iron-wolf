@@ -137,6 +137,7 @@ export class Player implements Damageable {
   heal(amount: number) {
     if (!this.alive) return;
     this.armor = Math.min(this.maxArmor, this.armor + amount);
+    this.body.syncHealth(this.armor / this.maxArmor);
   }
 
   activateOverdrive(sec = 8) {
@@ -269,7 +270,9 @@ export class Player implements Damageable {
     }
 
     const sprint = canAct && inp.down('ShiftLeft') && (this.heat < 88 || this.overdriveT > 0);
-    const maxSpeed = (sprint ? PLAYER.runSpeed : PLAYER.walkSpeed) * (this.shutdown > 0 ? 0.25 : 1);
+    // Out-of-combat traversal boost: brisk sprint with zero heat buildup when moving between sectors!
+    const inCombat = this.g.targets.length > 1 && this.g.targets.some((t) => t !== this && t.alive && t.team === 'enemy');
+    const maxSpeed = (sprint ? (inCombat ? PLAYER.runSpeed : PLAYER.runSpeed * 1.22) : PLAYER.walkSpeed) * (this.shutdown > 0 ? 0.25 : 1);
 
     if (this.dashT > 0) {
       this.dashT = Math.max(0, this.dashT - dt);
@@ -290,7 +293,7 @@ export class Player implements Damageable {
       const accel = this.grounded ? PLAYER.accel : PLAYER.accel * 0.35;
       this.vel.x += (wish.x - this.vel.x) * Math.min(1, accel * dt * 0.65);
       this.vel.z += (wish.z - this.vel.z) * Math.min(1, accel * dt * 0.65);
-      if (sprint && wish.lengthSq() > 0 && this.overdriveT <= 0) this.heat += 2.0 * dt;
+      if (sprint && wish.lengthSq() > 0 && this.overdriveT <= 0 && inCombat) this.heat += 1.6 * dt;
     }
 
     const spd = Math.hypot(this.vel.x, this.vel.z);

@@ -268,11 +268,12 @@ export class MechRig {
     const strikeDip = (0.5 + 0.5 * Math.cos(p2)) * h * (0.009 + speedFrac * 0.007) * wb;
     const idleBob = Math.sin(this.idleT * 1.7) * h * 0.003 * (1 - wb);
     const limpSign = this.damagedLeg === 'L' ? 1 : this.damagedLeg === 'R' ? -1 : 0;
-    const limpDip = limpSign !== 0 ? Math.max(0, Math.sin(this.gaitPhase * Math.PI * 2 * limpSign)) * h * 0.022 * wb : 0;
+    const limpDip = limpSign !== 0 ? Math.max(0, Math.sin(this.gaitPhase * Math.PI * 2 * limpSign)) * h * 0.018 * wb : 0;
     const crouch = h * (0.014 + speedFrac * 0.012 + this.landSquash * 0.028);
     this.tilt.position.y = this.baseY - crouch - strikeDip - limpDip + idleBob + this.pelvisAdj;
-    const lateralSway = Math.sin(this.gaitPhase * Math.PI * 2) * (0.028 - speedFrac * 0.008) * wb + limpSign * (0.045 + 0.035 * wb);
-    const forwardLean = (0.025 + speedFrac * 0.075) * wb + ab * 0.09 + (limpSign !== 0 ? 0.04 : 0);
+    // Standing posture is 100% upright & level (sway & limp only engage subtly while actually walking)
+    const lateralSway = (Math.sin(this.gaitPhase * Math.PI * 2) * (0.016 - speedFrac * 0.005) + limpSign * 0.032) * wb;
+    const forwardLean = (0.022 + speedFrac * 0.065) * wb + ab * 0.08;
     this.tilt.rotation.set(forwardLean, 0, lateralSway);
     this.root.updateMatrixWorld(true);
 

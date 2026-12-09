@@ -141,9 +141,9 @@ export class LaserTurret extends Enemy {
   radius = 3.6;
   private head = new THREE.Group();
   private yaw = 0;
-  private fireT = rnd(1.5, 3.0);
-  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
-    super(g, proj, player, 240, 280);
+  private fireT = rnd(1.8, 3.2);
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
+    super(g, proj, player, Math.round(170 * hpScale), 280);
     const grp = new THREE.Group();
     const base = combatPropPart(g, 'turret_base');
     const headModel = combatPropPart(g, 'turret_head');
@@ -173,13 +173,13 @@ export class LaserTurret extends Enemy {
       const from = this.center(new THREE.Vector3()).add(new THREE.Vector3(Math.sin(this.yaw) * 4.8, 0.25, Math.cos(this.yaw) * 4.8));
       const aim = this.player.center(new THREE.Vector3());
       if (this.canSee(from, aim)) {
-        this.fireT = rnd(2.0, 3.2);
-        const dir = aim.add(this.player.vel.clone().multiplyScalar(0.35)).sub(from).normalize();
+        this.fireT = rnd(2.4, 3.6);
+        const dir = aim.add(this.player.vel.clone().multiplyScalar(0.3)).sub(from).normalize();
         for (let i = 0; i < 3; i++) later(() => {
           if (!this.alive) return;
-          this.proj.bolt(from, dir.clone().multiplyScalar(115), 10, 'enemy', 0xff3a22, 0.8);
+          this.proj.bolt(from, dir.clone().multiplyScalar(105), 7, 'enemy', 0xff3a22, 0.8);
           this.g.audio.play('enemy_shot', { pos: from, volume: 0.45, range: 150 });
-        }, i * 115);
+        }, i * 120);
         this.g.fx.muzzle(from, dir, 0.95, 0xff4828);
       } else {
         this.fireT = 0.8;
@@ -202,7 +202,7 @@ export class RelayBeacon extends Enemy {
   readonly label = 'DOMINION RELAY';
   radius = 4.8;
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
-    super(g, proj, player, 620, 750);
+    super(g, proj, player, 340, 750);
     const { root, mats } = combatPropPart(g, 'relay_beacon');
     this.mats = mats;
     this.pos.set(at.x, heightAt(at.x, at.z), at.z);
@@ -248,8 +248,8 @@ export class Drone extends Enemy {
   private falling = false;
   private spin = 0;
   private loop?: { set: (v: number, r?: number) => void; stop: () => void };
-  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
-    super(g, proj, player, 75, 160);
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
+    super(g, proj, player, Math.round(58 * hpScale), 160);
     const m = staticModel(g, 'drone', 5.5, -Math.PI / 2); this.root = m.root; this.mats = m.mats;
     this.pos.copy(at); g.scene.add(this.root);
     this.loop = g.audio.loop('drone_loop', 0);
@@ -326,8 +326,8 @@ export class HoverTank extends Enemy {
   private bob = Math.random() * 10;
   private chargeLine: THREE.Mesh;
   private height: number;
-  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
-    super(g, proj, player, 320, 420);
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
+    super(g, proj, player, Math.round(265 * hpScale), 420);
     const m = staticModel(g, 'hover_tank', 10, Math.PI / 2); this.root = m.root; this.mats = m.mats; this.height = m.height;
     this.pos.copy(at); g.scene.add(this.root);
     this.chargeLine = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 4, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5),
@@ -372,10 +372,10 @@ export class HoverTank extends Enemy {
       this.chargeLine.position.copy(from); this.chargeLine.lookAt(aimPt); this.chargeLine.scale.set(1 + k * 3, 1 + k * 3, from.distanceTo(aimPt));
       (this.chargeLine.material as THREE.MeshBasicMaterial).opacity = 0.25 + k * 0.6;
       this.g.fx.glow.spawn({ pos: from, life: 0.05, size: 3 + k * 7, color: 0x66ccff, alpha: 1.5, alphaEnd: 0 });
-      if (this.charge >= 1.6) {
+      if (this.charge >= 1.8) {
         this.charge = -1; (this.chargeLine.material as THREE.MeshBasicMaterial).opacity = 0;
-        const dir = aimPt.clone().add(new THREE.Vector3(rnd(-1.5, 1.5), rnd(-1, 1), rnd(-1.5, 1.5))).sub(from).normalize();
-        this.proj.beam(from, dir, 500, 62, 'enemy', 0x6fc8ff, 0.55, 0.45);
+        const dir = aimPt.clone().add(new THREE.Vector3(rnd(-1.8, 1.8), rnd(-1.2, 1.2), rnd(-1.8, 1.8))).sub(from).normalize();
+        this.proj.beam(from, dir, 500, 42, 'enemy', 0x6fc8ff, 0.55, 0.45);
         this.g.fx.muzzle(from, dir, 1.6, 0x88ddff);
         this.g.audio.play('laser', { pos: from, volume: 1, rate: 0.6, range: 260 });
         this.vel.addScaledVector(dir, -6);
@@ -425,9 +425,10 @@ export class WalkerMech extends Enemy {
   onPhase2?: () => void;
   private walk: number; private run: number;
 
-  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, bossOrTier: boolean | MechTier) {
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, bossOrTier: boolean | MechTier, hpScale = 1) {
     const tier: MechTier = typeof bossOrTier === 'string' ? bossOrTier : (bossOrTier ? 'boss' : 'scout');
-    const hp = tier === 'boss' ? 4600 : tier === 'ironclad' ? 2200 : 540;
+    const baseHp = tier === 'boss' ? 3400 : tier === 'ironclad' ? 1550 : 390;
+    const hp = Math.round(baseHp * hpScale);
     const score = tier === 'boss' ? 5000 : tier === 'ironclad' ? 2200 : 650;
     super(g, proj, player, hp, score);
     this.tier = tier;
@@ -500,20 +501,20 @@ export class WalkerMech extends Enemy {
 
     this.damageFx(dt, this.center(new THREE.Vector3()).setY(this.pos.y + this.body.height * 0.75));
     const aim = pCenter;
-    // Gatling / autocannon bursts
+    // Gatling / autocannon bursts (tuned for engaging CrazyGames pacing — dangerous without melting players instantly)
     this.fireT -= dt;
     if (this.fireT <= 0 && this.burst <= 0 && dist < 240) {
-      this.burst = this.tier === 'boss' ? 14 : this.tier === 'ironclad' ? 10 : 6;
+      this.burst = this.tier === 'boss' ? 10 : this.tier === 'ironclad' ? 8 : 5;
       this.burstT = 0;
-      this.fireT = this.tier === 'boss' ? rnd(2.6, 3.6) : this.tier === 'ironclad' ? rnd(2.8, 3.8) : rnd(2.8, 4.2);
+      this.fireT = this.tier === 'boss' ? rnd(3.0, 4.0) : this.tier === 'ironclad' ? rnd(3.2, 4.2) : rnd(3.0, 4.4);
     }
     if (this.burst > 0) {
       this.burstT -= dt;
       if (this.burstT <= 0) {
-        this.burstT = this.tier === 'scout' ? 0.12 : 0.085; this.burst--;
+        this.burstT = this.tier === 'scout' ? 0.13 : 0.095; this.burst--;
         const from = this.body.weaponTip('R', new THREE.Vector3());
-        const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.35)).add(new THREE.Vector3(rnd(-2.5, 2.5), rnd(-2, 2), rnd(-2.5, 2.5))).sub(from).normalize();
-        this.proj.shell(from, dir.clone().multiplyScalar(155), this.tier === 'boss' ? 8 : 6.5, 'enemy', 0xff5a30, 0.45);
+        const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.3)).add(new THREE.Vector3(rnd(-2.8, 2.8), rnd(-2.2, 2.2), rnd(-2.8, 2.8))).sub(from).normalize();
+        this.proj.shell(from, dir.clone().multiplyScalar(150), this.tier === 'boss' ? 6 : 5, 'enemy', 0xff5a30, 0.45);
         this.g.fx.muzzle(from, dir, this.tier === 'scout' ? 0.85 : 1.2, 0xff8040);
         this.body.rig.kick(0, 0.5);
         this.g.audio.play('cannon', { pos: from, volume: this.tier === 'scout' ? 0.35 : 0.55, rate: this.tier === 'boss' ? 1.05 : 1.35, range: 150, minGap: 0.05 });
@@ -533,28 +534,28 @@ export class WalkerMech extends Enemy {
     // Telegraphed missile barrage with red ground danger rings!
     this.rocketT -= dt;
     if (this.rocketT <= 0) {
-      this.rocketT = this.phase === 2 ? rnd(5.2, 7.2) : rnd(7.2, 9.5);
-      const n = this.tier === 'boss' ? (this.phase === 2 ? 10 : 7) : 5;
+      this.rocketT = this.phase === 2 ? rnd(6.0, 8.0) : rnd(7.8, 10.0);
+      const n = this.tier === 'boss' ? (this.phase === 2 ? 8 : 6) : 4;
       for (let i = 0; i < n; i++) later(() => {
         if (!this.alive) return;
         const from = this.body.boneWorld(i % 2 ? 'L_Clavicle' : 'R_Clavicle', new THREE.Vector3()); from.y += 2.2;
-        const tgt = this.player.pos.clone().add(new THREE.Vector3(rnd(-13, 13), 0, rnd(-13, 13)));
+        const tgt = this.player.pos.clone().add(new THREE.Vector3(rnd(-14, 14), 0, rnd(-14, 14)));
         tgt.y = heightAt(tgt.x, tgt.z);
-        const eta = Math.max(1.0, from.distanceTo(tgt) / 55);
-        this.g.fx.telegraph(tgt, 9.5, Math.min(2.2, eta));
-        this.proj.missile(from, new THREE.Vector3(rnd(-0.4, 0.4), 1, rnd(-0.4, 0.4)).normalize(), 32, 'enemy', undefined, tgt, 56, 2.3);
+        const eta = Math.max(1.1, from.distanceTo(tgt) / 54);
+        this.g.fx.telegraph(tgt, 9.5, Math.min(2.3, eta));
+        this.proj.missile(from, new THREE.Vector3(rnd(-0.4, 0.4), 1, rnd(-0.4, 0.4)).normalize(), 24, 'enemy', undefined, tgt, 54, 2.2);
         this.g.audio.play('missile', { pos: from, volume: 0.5, range: 200, minGap: 0.04 });
-      }, i * 110);
+      }, i * 115);
       this.g.hud.warn('INCOMING BARRAGE — DASH OR EVADE', 1.6);
     }
 
     // Heavy Plasma Lance
     this.plasmaT -= dt;
     if (this.plasmaT <= 0) {
-      this.plasmaT = this.phase === 2 ? rnd(3.2, 4.6) : rnd(5, 7);
+      this.plasmaT = this.phase === 2 ? rnd(3.8, 5.2) : rnd(5.5, 7.5);
       const from = this.body.boneWorld('L_Hand', new THREE.Vector3());
-      const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.75)).sub(from).normalize();
-      this.proj.bolt(from, dir.multiplyScalar(82), this.tier === 'boss' ? 58 : 44, 'enemy', 0xb050ff, 2.2);
+      const dir = aim.clone().add(this.player.vel.clone().multiplyScalar(0.65)).sub(from).normalize();
+      this.proj.bolt(from, dir.multiplyScalar(78), this.tier === 'boss' ? 42 : 34, 'enemy', 0xb050ff, 2.2);
       this.g.fx.muzzle(from, dir.clone().normalize(), 2.2, 0xc070ff);
       this.g.audio.play('laser', { pos: from, volume: 0.9, rate: 0.5, range: 220 });
     }
@@ -563,9 +564,9 @@ export class WalkerMech extends Enemy {
     if (this.tier === 'boss' && this.phase === 2) {
       this.slamT -= dt;
       if (this.slamT <= 0 && dist < 85) {
-        this.slamT = rnd(10, 13);
+        this.slamT = rnd(11, 14);
         this.g.hud.warn('SHOCKWAVE INCOMING — JUMP JETS [SPACE]!', 1.5);
-        this.g.fx.telegraph(this.pos, 52, 1.35, 0xff2244);
+        this.g.fx.telegraph(this.pos, 52, 1.5, 0xff2244);
         this.g.audio.play('railgun_charge', { pos: this.pos, volume: 1.0, rate: 0.7, range: 240 });
         later(() => {
           if (!this.alive) return;
@@ -577,9 +578,9 @@ export class WalkerMech extends Enemy {
           const pd = Math.hypot(this.player.pos.x - this.pos.x, this.player.pos.z - this.pos.z);
           const playerAlt = this.player.pos.y - heightAt(this.player.pos.x, this.player.pos.z);
           if (pd < 52 && playerAlt < 4.5 && this.player.alive) {
-            this.player.damage(135, this.pos);
+            this.player.damage(85, this.pos);
           }
-        }, 1350);
+        }, 1500);
       }
     }
   }

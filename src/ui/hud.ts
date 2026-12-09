@@ -34,6 +34,7 @@ export class Hud {
     el.textContent = text;
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
+  objectiveSilent(text: string) { $('obj-text').textContent = text; }
 
   radio(name: string, text: string, dur = 4) { this.radioQueue.push({ name, text, dur }); }
   clearRadio() { this.radioQueue.length = 0; this.radioTimer = 0; $('radio').classList.add('hidden'); }

@@ -164,8 +164,13 @@ export class MechBody {
       for (let i = 0; i < 6; i++) fx.spawnDebris(worldAt, 0.85);
       fx.explosion(worldAt.clone(), 0.42, { debris: 0, ground: false });
     }
-    // Natural battle-damaged limp when critically damaged (< 30% HP)
-    if (hpFrac < 0.3 && !this.rig.damagedLeg) this.rig.damagedLeg = 'L';
+    // Natural battle-damaged limp only when critically damaged (< 28% HP); cleared on heal!
+    if (hpFrac < 0.28 && !this.rig.damagedLeg) this.rig.damagedLeg = 'L';
+  }
+
+  syncHealth(hpFrac: number) {
+    this.scorch.uWear.value = THREE.MathUtils.clamp(1 - hpFrac, 0, 1);
+    if (hpFrac >= 0.35 && this.rig.damagedLeg) this.rig.damagedLeg = null;
   }
 
   restoreArmor() {
