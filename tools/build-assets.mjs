@@ -31,7 +31,7 @@ const ASSETS = {
   // Blender cockpit (tools/blender/gen_cockpit.py): AO lightmap in the occlusion slot, live MFD screens swapped in at runtime
   cockpit: { src: 'cockpit', tex: 1024, occ: 512, q: 82, keepAttr: true },
   // Blender studio world dressing (pylons), combat props, multi-biome landmarks, and enemy upgrade attachments
-  world_kit: { src: 'world_kit', tex: 512, q: 78 },
+  world_kit: { src: 'world_kit', tex: 512, occ: 512, q: 82 },
   combat_props: { src: 'combat_props', tex: 512, occ: 512, q: 82 },
   biome_kit: { src: 'biome_kit', tex: 512, occ: 512, q: 80 },
   enemy_addons: { src: 'enemy_addons', tex: 512, occ: 512, q: 82 },

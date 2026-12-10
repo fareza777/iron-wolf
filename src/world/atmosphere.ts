@@ -99,9 +99,9 @@ export function createSky(tex: THREE.Texture) {
 }
 
 export function createLights(scene: THREE.Scene) {
-  const hemi = new THREE.HemisphereLight(0x7f9bc4, 0x2c2018, 0.45);
+  const hemi = new THREE.HemisphereLight(0x88a6d0, 0x3b2c22, 0.56);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffb06a, 5.8);
+  const sun = new THREE.DirectionalLight(0xffb470, 5.9);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const s = 68;
@@ -184,21 +184,21 @@ export function createAtmosphereMood(
   const fog = scene.fog as THREE.FogExp2;
   const presets = [
     // 0 (S1-S2): Golden dusk haze (Highway 9 & East Rail Yard)
-    { fog: new THREE.Color(0x9a6c4e), dens: WORLD.fogDensity, sun: new THREE.Color(0xffb06a), sunI: 5.8, hemi: new THREE.Color(0x7f9bc4), hemiI: 0.45, storm: 0.0 },
+    { fog: new THREE.Color(0x9a6c4e), dens: WORLD.fogDensity, sun: new THREE.Color(0xffb470), sunI: 5.9, hemi: new THREE.Color(0x88a6d0), hemiI: 0.56, storm: 0.0 },
     // 1 (S3-S4): Refinery ash & industrial smoke
-    { fog: new THREE.Color(0x7e5340), dens: WORLD.fogDensity * 1.18, sun: new THREE.Color(0xff9248), sunI: 5.2, hemi: new THREE.Color(0x65748f), hemiI: 0.42, storm: 0.42 },
+    { fog: new THREE.Color(0x7e5340), dens: WORLD.fogDensity * 1.15, sun: new THREE.Color(0xff964e), sunI: 5.4, hemi: new THREE.Color(0x7284a0), hemiI: 0.52, storm: 0.42 },
     // 2 (S5): Crimson dust storm (Comms Plaza — Warlord)
-    { fog: new THREE.Color(0x693a2d), dens: WORLD.fogDensity * 1.32, sun: new THREE.Color(0xff7236), sunI: 4.8, hemi: new THREE.Color(0x5b506c), hemiI: 0.38, storm: 0.85 },
+    { fog: new THREE.Color(0x693a2d), dens: WORLD.fogDensity * 1.28, sun: new THREE.Color(0xff783e), sunI: 5.0, hemi: new THREE.Color(0x6c607c), hemiI: 0.48, storm: 0.85 },
     // 3 (S6): West Aquifer Basin — cool misty twilight haze
-    { fog: new THREE.Color(0x526576), dens: WORLD.fogDensity * 1.15, sun: new THREE.Color(0xc4d4e8), sunI: 4.9, hemi: new THREE.Color(0x6c8eb2), hemiI: 0.52, storm: 0.32 },
+    { fog: new THREE.Color(0x526576), dens: WORLD.fogDensity * 1.12, sun: new THREE.Color(0xcce0f4), sunI: 5.1, hemi: new THREE.Color(0x789cc0), hemiI: 0.62, storm: 0.32 },
     // 4 (S7): Shattered Viaduct — ochre desert canyon sandstorm
-    { fog: new THREE.Color(0xa67848), dens: WORLD.fogDensity * 1.28, sun: new THREE.Color(0xffb866), sunI: 5.5, hemi: new THREE.Color(0x887660), hemiI: 0.46, storm: 0.55 },
+    { fog: new THREE.Color(0xa67848), dens: WORLD.fogDensity * 1.22, sun: new THREE.Color(0xffbc6c), sunI: 5.7, hemi: new THREE.Color(0x96826c), hemiI: 0.56, storm: 0.55 },
     // 5 (S8): Ashen Fuel Depot — blazing soot & furnace orange glow
-    { fog: new THREE.Color(0x6e4328), dens: WORLD.fogDensity * 1.32, sun: new THREE.Color(0xff7d34), sunI: 5.1, hemi: new THREE.Color(0x7a5442), hemiI: 0.42, storm: 0.72 },
+    { fog: new THREE.Color(0x6e4328), dens: WORLD.fogDensity * 1.28, sun: new THREE.Color(0xff843e), sunI: 5.3, hemi: new THREE.Color(0x886250), hemiI: 0.52, storm: 0.72 },
     // 6 (S9): Sunken Reactor Yard — electric blue-violet stormfront
-    { fog: new THREE.Color(0x3f4964), dens: WORLD.fogDensity * 1.24, sun: new THREE.Color(0x9db8e6), sunI: 4.5, hemi: new THREE.Color(0x5d709c), hemiI: 0.48, storm: 0.82 },
+    { fog: new THREE.Color(0x3f4964), dens: WORLD.fogDensity * 1.20, sun: new THREE.Color(0xa8c2ee), sunI: 4.8, hemi: new THREE.Color(0x6a80b0), hemiI: 0.58, storm: 0.82 },
     // 7 (S10): Dominion Citadel — apocalyptic crimson-violet lightning tempest
-    { fog: new THREE.Color(0x582928), dens: WORLD.fogDensity * 1.38, sun: new THREE.Color(0xff5a32), sunI: 4.6, hemi: new THREE.Color(0x5a4468), hemiI: 0.40, storm: 0.96 },
+    { fog: new THREE.Color(0x582928), dens: WORLD.fogDensity * 1.32, sun: new THREE.Color(0xff643c), sunI: 4.9, hemi: new THREE.Color(0x6a527c), hemiI: 0.50, storm: 0.96 },
   ];
   let stormFlash = 0;
   let flashCd = 4.5;

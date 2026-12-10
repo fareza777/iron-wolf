@@ -106,7 +106,7 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
 /** Procedural Blender city kit (models/buildings.glb), studio kit (world_kit.glb), and 4-biome landmark kit (biome_kit.glb). */
 export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c', 'bld_block_c', 'bld_shops'] as const;
 export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass', 'lm_hall'] as const;
-export const WORLD_KIT = ['cliff_mesa_a', 'cliff_mesa_b', 'pylon_tower', 'gantry_sign', 'crane_wreck', 'barricade_hedge'] as const;
+export const WORLD_KIT = ['pylon_tower', 'prop_bunker', 'prop_radar_van', 'prop_cargo_rack', 'prop_blast_wall', 'prop_pipe_manifold', 'prop_flood_tower'] as const;
 export const BIOME_KIT = ['bio_aquifer_dam', 'bio_pipe_arch', 'bio_canyon_arch', 'bio_silo_cluster', 'bio_reactor_core', 'bio_citadel_wall', 'bio_basalt_spire'] as const;
 export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number] | (typeof WORLD_KIT)[number] | (typeof BIOME_KIT)[number];
 export type PropName = ModelName | KitName;
@@ -118,7 +118,7 @@ const isKit = (n: PropName): n is KitName => isBuildingKit(n) || isWorldKit(n) |
 const KIT_FOOT: Record<KitName, [number, number]> = {
   bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4], bld_block_c: [16.5, 16], bld_shops: [32, 10], lm_hall: [48, 26],
   lm_spire: [30, 30], lm_tank: [19, 19], lm_tank_broken: [19, 19], lm_piperack: [44, 5.2], lm_overpass: [120, 14],
-  cliff_mesa_a: [52, 34], cliff_mesa_b: [42, 38], pylon_tower: [10, 10], gantry_sign: [28, 3], crane_wreck: [14, 24], barricade_hedge: [3.2, 3.2],
+  pylon_tower: [10, 10], prop_bunker: [10.4, 8.4], prop_radar_van: [5.4, 7.6], prop_cargo_rack: [5.8, 4.0], prop_blast_wall: [8.4, 2.5], prop_pipe_manifold: [7.4, 4.6], prop_flood_tower: [3.2, 3.6],
   bio_aquifer_dam: [44, 15], bio_pipe_arch: [39, 7], bio_canyon_arch: [36, 12], bio_silo_cluster: [25, 19],
   bio_reactor_core: [18, 18], bio_citadel_wall: [40, 14], bio_basalt_spire: [14, 14],
 };
@@ -142,12 +142,13 @@ const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?:
   lm_tank_broken: { size: 1, sink: 0.3, shadow: true },
   lm_piperack: { size: 1, sink: 0.2, shadow: true },
   lm_overpass: { size: 1, sink: 0.2, shadow: true },
-  cliff_mesa_a: { size: 1, sink: 8.0, shadow: false },
-  cliff_mesa_b: { size: 1, sink: 10.0, shadow: false },
-  pylon_tower: { size: 1, sink: 0.6, shadow: true },
-  gantry_sign: { size: 1, sink: 0.3, shadow: true },
-  crane_wreck: { size: 1, sink: 0.4, shadow: true },
-  barricade_hedge: { size: 1, sink: 0.15, shadow: false },
+  pylon_tower: { size: 1, sink: 0.4, shadow: true },
+  prop_bunker: { size: 1, sink: 0.25, shadow: true },
+  prop_radar_van: { size: 1, sink: 0.15, shadow: true },
+  prop_cargo_rack: { size: 1, sink: 0.12, shadow: true },
+  prop_blast_wall: { size: 1, sink: 0.18, shadow: true },
+  prop_pipe_manifold: { size: 1, sink: 0.18, shadow: true },
+  prop_flood_tower: { size: 1, sink: 0.15, shadow: false },
   bio_aquifer_dam: { size: 1, sink: 0.6, shadow: true },
   bio_pipe_arch: { size: 1, sink: 0.4, shadow: true },
   bio_canyon_arch: { size: 1, sink: 1.2, shadow: true },
@@ -466,7 +467,11 @@ export class Level {
     this.place('highway_ruin', 32, 165, -2.5, 1.1);
     this.place('mech_wreck', -24, 245, 1.1);
     this.place('tank_wreck', 26, 200, -0.7);
-    // Outpost checkpoint cover
+    // Outpost checkpoint cover + new Angelo battlefield props (bunkers, blast walls, cargo skids, grounded floodlight masts)
+    this.place('prop_bunker', -22, 232, 0.28); this.place('prop_bunker', 24, 152, -0.32);
+    this.place('prop_blast_wall', -15, 214, 0.18); this.place('prop_blast_wall', 16, 184, -0.22);
+    this.place('prop_cargo_rack', -24, 154, 0.35); this.place('prop_cargo_rack', 20, 224, -0.45);
+    this.place('prop_flood_tower', -19, 250, 0.85); this.place('prop_flood_tower', 20, 166, -1.1);
     this.place('sandbags', -14, 150, 0.2); this.place('sandbags', 15, 146, -0.25);
     this.place('jersey_barrier', -11, 210, 0.1); this.place('jersey_barrier', -11, 206, 0.15);
     this.place('jersey_barrier', 12, 185, -0.1); this.place('jersey_barrier', 12, 181, -0.15);
@@ -486,7 +491,11 @@ export class Level {
     this.place('highway_ruin', -34, -40, 2.2, 1.15);
     this.place('mech_wreck', 38, 20, 0.4);
     this.place('tank_wreck', -32, -15, 2.3);
-    // Tactical container yards (cover for mech-vs-mech scout ambush)
+    // Tactical container yards & industrial refinery dressing (cover for mech-vs-mech scout ambush)
+    this.place('prop_pipe_manifold', -36, 52, 0.15); this.place('prop_pipe_manifold', 38, -18, 1.4);
+    this.place('prop_bunker', -34, -62, 0.5); this.place('prop_cargo_rack', 24, 52, -0.3);
+    this.place('prop_blast_wall', 22, -62, -0.35); this.place('prop_flood_tower', -26, 22, 1.2);
+    this.place('prop_flood_tower', 34, -66, -1.4);
     this.place('container', -24, 62, 0.12); this.place('container', -22, 48, 1.65);
     this.place('container', 26, 5, -0.1); this.place('container', 36, -45, 0.4);
     this.place('container', -26, -75, -0.3);
@@ -506,7 +515,11 @@ export class Level {
     this.place('lm_hall', 94, -225, -0.45);
     this.place('lm_hall', -54, -205, 1.15);
     this.place('highway_ruin', -16, -150, 1.9, 1.15);
-    // 6 tactical cover pieces arranged cleanly around the boss arena
+    // 6 tactical cover pieces + perimeter bunkers & grounded floodlights around the boss arena
+    this.place('prop_bunker', -22, -242, 0.55); this.place('prop_bunker', 68, -238, -0.55);
+    this.place('prop_radar_van', 24, -264, 0.15); this.place('prop_blast_wall', -4, -184, 0.3);
+    this.place('prop_blast_wall', 48, -182, -0.35); this.place('prop_flood_tower', -18, -196, 1.0);
+    this.place('prop_flood_tower', 64, -206, -1.1);
     this.place('container', -14, -205, 0.6);
     this.place('container', 58, -198, -0.5);
     this.place('container', 56, -245, 1.2);
@@ -523,6 +536,9 @@ export class Level {
     this.addCommsTower(154, 64, 48);
     this.place('lm_hall', 142, 118, 0.2);
     this.place('lm_hall', 152, 14, -0.35);
+    this.place('prop_radar_van', 136, 94, -0.65); this.place('prop_bunker', 76, 82, 0.45);
+    this.place('prop_cargo_rack', 116, 46, 0.25); this.place('prop_blast_wall', 82, 62, 0.85);
+    this.place('prop_flood_tower', 124, 86, -2.1);
     this.place('container', 86, 86, 0.25); this.place('container', 96, 38, -0.4);
     this.place('container', 124, 66, 1.4); this.place('container', 112, 92, -1.1);
     this.place('tank_wreck', 74, 58, 0.8); this.place('mech_wreck', 132, 42, -0.9);
@@ -555,6 +571,9 @@ export class Level {
       ['lm_tank', -216, -138, 0.2], ['lm_tank_broken', -142, -212, 1.1],
       ['lm_piperack', -196, -218, 0.3],
     ] as [KitName, number, number, number][]) this.place(n, x, z, yaw);
+    this.place('prop_pipe_manifold', -164, -214, 0.12); this.place('prop_pipe_manifold', -208, -172, 1.55);
+    this.place('prop_bunker', -196, -148, 2.6); this.place('prop_flood_tower', -154, -192, -0.9);
+    this.place('prop_cargo_rack', -152, -142, 0.6);
     this.place('container', -156, -158, 0.5); this.place('container', -194, -188, -0.7);
     this.place('tank_wreck', -164, -196, 1.2); this.place('mech_wreck', -192, -156, -0.4);
     this.place('sandbags', -176, -150, 0.1);
@@ -568,6 +587,8 @@ export class Level {
     this.place('bio_canyon_arch', -184, -18, -Math.PI * 0.46, 1.05, false);
     this.place('highway_ruin', -254, 26, 0.85, 1.15);
     this.place('highway_ruin', -198, -8, -1.9, 1.1);
+    this.place('prop_bunker', -248, 12, 0.6); this.place('prop_blast_wall', -216, -40, 0.25);
+    this.place('prop_cargo_rack', -244, -26, -0.4); this.place('prop_flood_tower', -214, 18, -1.6);
     this.place('container', -218, -28, 0.2); this.place('container', -244, -6, 1.3);
     this.place('container', -222, 16, -0.5); this.place('tank_wreck', -246, -34, 2.1);
     this.place('mech_wreck', -208, 4, -1.2); this.place('jersey_barrier', -232, 28, 0.1);
@@ -581,6 +602,9 @@ export class Level {
     this.place('bio_pipe_arch', -132, 166, Math.PI * 0.5, 1.0, false);
     this.place('lm_hall', -232, 178, 1.55);
     this.place('lm_tank_broken', -154, 224, 1.4);
+    this.place('prop_pipe_manifold', -182, 146, 0.35); this.place('prop_pipe_manifold', -144, 192, -0.8);
+    this.place('prop_bunker', -138, 152, -2.2); this.place('prop_cargo_rack', -192, 184, 0.7);
+    this.place('prop_flood_tower', -168, 198, 3.0);
     this.place('container', -154, 162, 0.3); this.place('container', -182, 174, -0.4);
     this.place('tank_wreck', -148, 184, 1.8); this.place('mech_wreck', -186, 148, 0.5);
     this.addWindBanner(-144, 152, 16, -0.6, 0x621814, 0x1c181a);
@@ -595,6 +619,9 @@ export class Level {
     this.place('bio_pipe_arch', 206, -108, 0.05, 1.05, false);
     this.addCommsTower(258, -110, 52);
     this.addCommsTower(164, -196, 48);
+    this.place('prop_radar_van', 238, -148, -1.3); this.place('prop_bunker', 180, -144, 1.4);
+    this.place('prop_blast_wall', 216, -124, -0.2); this.place('prop_cargo_rack', 194, -172, 0.45);
+    this.place('prop_flood_tower', 232, -168, -2.4);
     this.place('container', 190, -134, 0.4); this.place('container', 224, -156, -0.6);
     this.place('container', 202, -168, 1.2); this.place('tank_wreck', 228, -122, 2.4);
     this.place('mech_wreck', 184, -162, -0.8); this.place('sandbags', 206, -124, 0.1);
@@ -616,7 +643,11 @@ export class Level {
     this.place('bio_reactor_core', 214, -312, 0.4, 0.95);
     this.place('bio_reactor_core', 276, -312, -0.4, 0.95);
     this.addCommsTower(245, -350, 64);
-    // 6 wide tactical cover points around the Obsidian Citadel Duel Arena
+    // 6 wide tactical cover points + Citadel perimeter bunkers, blast walls & floodlight masts
+    this.place('prop_bunker', 196, -264, 1.2); this.place('prop_bunker', 294, -266, -1.2);
+    this.place('prop_blast_wall', 228, -250, 0.2); this.place('prop_blast_wall', 264, -250, -0.2);
+    this.place('prop_radar_van', 286, -296, -2.1); this.place('prop_flood_tower', 206, -294, 0.75);
+    this.place('prop_flood_tower', 284, -294, -0.75);
     this.place('container', 208, -266, 0.5); this.place('container', 284, -264, -0.6);
     this.place('container', 274, -306, 1.1); this.place('container', 216, -306, -1.1);
     this.place('tank_wreck', 226, -238, 2.5); this.place('mech_wreck', 268, -240, -0.9);

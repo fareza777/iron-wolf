@@ -121,7 +121,7 @@ export function normalAt(x: number, z: number, out = new THREE.Vector3()) {
 
 export function createTerrain(assets: Assets) {
   ensureHeightGrid();
-  const size = WORLD.size * 2, seg = 180;
+  const size = WORLD.size * 2, seg = 220;
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -143,10 +143,12 @@ export function createTerrain(assets: Assets) {
   geo.computeVertexNormals();
 
   const T = (n: string) => assets.textures.get(n)!;
+  const uTime = { value: 0 };
   const mat = new THREE.MeshStandardMaterial({ map: T('rocky_terrain_02_diff'), normalMap: T('rocky_terrain_02_nor'), roughness: 1, metalness: 0 });
-  mat.normalScale.set(1.6, 1.6);
+  mat.normalScale.set(2.1, 2.1);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, {
+      uTime,
       tRockArm: { value: T('rocky_terrain_02_arm') },
       tMud: { value: T('brown_mud_dry_diff') }, tMudN: { value: T('brown_mud_dry_nor') }, tMudArm: { value: T('brown_mud_dry_arm') },
       tAsp: { value: T('aerial_asphalt_01_diff') }, tAspN: { value: T('aerial_asphalt_01_nor') }, tAspArm: { value: T('aerial_asphalt_01_arm') },
@@ -156,6 +158,7 @@ export function createTerrain(assets: Assets) {
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSplat = splat; vTUv = uv; vTWorld = (modelMatrix * vec4(position,1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
+        uniform float uTime;
         uniform sampler2D tRockArm, tMud, tMudN, tMudArm, tAsp, tAspN, tAspArm;
         varying vec3 vSplat; varying vec2 vTUv; varying vec3 vTWorld;
         float tHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -164,38 +167,43 @@ export function createTerrain(assets: Assets) {
         vec3 tW; float tWet; float tMagma;`)
       .replace('#include <map_fragment>', `
         float n1 = tNoise(vTWorld.xz * 0.14) * 0.6 + tNoise(vTWorld.xz * 0.55) * 0.4;
-        vec2 uvR = vTUv; vec2 uvM = vTUv * 1.25 + 0.37; vec2 uvA = vTUv * 0.75;
+        vec2 uvR = vTUv; vec2 uvM = vTUv * 1.25 + 0.37; vec2 uvA = vTUv * 0.78;
         vec3 cR = texture2D(map, uvR).rgb;
+        // High-frequency micro-grit detail layer so ground right beside the mech stays crisp and granular
+        float micro = dot(texture2D(map, uvR * 3.7).rgb, vec3(0.333));
         float hBlend = cR.r - 0.5;
         float wMud = smoothstep(0.42, 0.58, vSplat.x + (n1 - 0.5) * 0.45 + hBlend * 0.4);
         float wAsp = smoothstep(0.42, 0.58, vSplat.y + (n1 - 0.5) * 0.3);
         tW = vec3(1.0 - wMud, wMud, 0.0); tW *= (1.0 - wAsp); tW.z = wAsp;
-        cR = mix(vec3(dot(cR, vec3(0.333))), cR, 0.35) * vec3(1.16, 1.0, 0.85);
+        cR = mix(vec3(dot(cR, vec3(0.333))), cR, 0.42) * vec3(1.16, 1.0, 0.85) * mix(0.86, 1.14, micro);
         vec3 cM = vec3(0.0);
         if (tW.y > 0.01) {
           cM = texture2D(tMud, uvM).rgb;
-          cM = mix(cM, vec3(dot(cM, vec3(0.333))) * vec3(1.05, 0.94, 0.82), 0.4) * 0.82;
+          cM = mix(cM, vec3(dot(cM, vec3(0.333))) * vec3(1.05, 0.94, 0.82), 0.35) * 0.84 * mix(0.88, 1.12, micro);
         }
         vec3 cA = vec3(0.0);
         if (tW.z > 0.01) {
           cA = texture2D(tAsp, uvA).rgb;
-          cA = vec3(dot(cA, vec3(0.333))) * vec3(0.54, 0.53, 0.52);
-          // Faded amber highway centerline dashes & side edge lines
-          float wear = smoothstep(0.32, 0.65, tNoise(vTWorld.xz * 0.45));
+          float aspMicro = dot(texture2D(tAsp, uvA * 3.4).rgb, vec3(0.333));
+          cA = vec3(dot(cA, vec3(0.333))) * vec3(0.56, 0.55, 0.54) * mix(0.86, 1.14, aspMicro);
+          // Subtle darkened dual mech/convoy tread ruts + faded amber highway dashes & edge lines
+          float rut = (1.0 - smoothstep(0.04, 0.16, abs(vSplat.z - 0.36))) * 0.22;
+          cA *= (1.0 - rut);
+          float wear = smoothstep(0.30, 0.62, tNoise(vTWorld.xz * 0.45));
           float dash = smoothstep(0.35, 0.55, sin(vTWorld.z * 0.42 + vTWorld.x * 0.12));
           float centerLine = (1.0 - smoothstep(0.025, 0.065, vSplat.z)) * dash * wear;
-          float edgeLine = (1.0 - smoothstep(0.0, 0.05, abs(vSplat.z - 0.72))) * wear * 0.55;
-          cA = mix(cA, vec3(0.76, 0.56, 0.24), centerLine * 0.55);
-          cA = mix(cA, vec3(0.68, 0.65, 0.58), edgeLine * 0.45);
+          float edgeLine = (1.0 - smoothstep(0.0, 0.05, abs(vSplat.z - 0.72))) * wear * 0.58;
+          cA = mix(cA, vec3(0.80, 0.58, 0.24), centerLine * 0.62);
+          cA = mix(cA, vec3(0.70, 0.67, 0.60), edgeLine * 0.48);
         }
         vec3 macro = texture2D(map, vTUv * 0.055).rgb;
         vec3 tCol = cR * tW.x + cM * tW.y + cA * tW.z;
-        tCol *= mix(0.84, 1.16, dot(macro, vec3(0.33)) * 1.4);
+        tCol *= mix(0.82, 1.18, dot(macro, vec3(0.33)) * 1.42);
         tCol *= mix(0.85, 1.08, tNoise(vTWorld.xz * 0.024));
         // Stratified cliff/slope darkening + rock bands on steep valley perimeter hills
         float slope = 1.0 - clamp(normalize(vNormal).y, 0.0, 1.0);
-        float strata = 0.85 + 0.15 * sin(vTWorld.y * 0.85 + tNoise(vTWorld.xz * 0.04) * 6.0);
-        tCol *= mix(1.0, 0.52 * strata, smoothstep(0.08, 0.34, slope));
+        float strata = 0.82 + 0.18 * sin(vTWorld.y * 0.92 + tNoise(vTWorld.xz * 0.04) * 6.0);
+        tCol *= mix(1.0, 0.50 * strata, smoothstep(0.08, 0.34, slope));
 
         // 4 DISTINCT BIOME GROUND PROFILES (zero extra textures — pure world-space blending!)
         float bAq  = 1.0 - smoothstep(55.0, 130.0, length(vTWorld.xz - vec2(-175.0, -175.0))); // Ch3 West Aquifer: flooded slate-teal basin
@@ -203,39 +211,44 @@ export function createTerrain(assets: Assets) {
         float bAsh = 1.0 - smoothstep(52.0, 120.0, length(vTWorld.xz - vec2(-165.0,  165.0))); // Ch4 Fuel Depot: charred soot & oil earth
         float bRea = 1.0 - smoothstep(55.0, 125.0, length(vTWorld.xz - vec2( 205.0, -145.0))); // Ch5 Reactor Yard: dark storm steel-slate
         float bCit = 1.0 - smoothstep(65.0, 145.0, length(vTWorld.xz - vec2( 245.0, -275.0))); // Ch5 Dominion Citadel: volcanic obsidian basalt
-        tCol = mix(tCol, tCol * vec3(0.56, 0.72, 0.82), bAq * 0.88);
-        tCol = mix(tCol, tCol * vec3(1.26, 0.74, 0.48), bCan * 0.88);
+        tCol = mix(tCol, tCol * vec3(0.56, 0.74, 0.84), bAq * 0.88);
+        tCol = mix(tCol, tCol * vec3(1.30, 0.72, 0.44), bCan * 0.90);
         tCol = mix(tCol, tCol * vec3(0.46, 0.43, 0.41), bAsh * 0.85);
-        tCol = mix(tCol, tCol * vec3(0.48, 0.52, 0.68), bRea * 0.80);
-        tCol = mix(tCol, tCol * vec3(0.36, 0.34, 0.40), bCit * 0.90);
+        tCol = mix(tCol, tCol * vec3(0.50, 0.55, 0.72), bRea * 0.80);
+        tCol = mix(tCol, tCol * vec3(0.38, 0.35, 0.42), bCit * 0.90);
 
         // Wet oil / rain-slicked puddles + wide reflective standing water in West Aquifer Basin!
         float puddleNoise = tNoise(vTWorld.xz * 0.085) * 0.65 + tNoise(vTWorld.xz * 0.24) * 0.35;
-        float baseWet = smoothstep(0.61, 0.73, puddleNoise) * clamp(tW.z * 1.15 + tW.y * 0.55 + bAsh * 0.65, 0.0, 1.0);
-        float aquiferWater = smoothstep(0.42, 0.62, puddleNoise) * bAq * 0.95;
+        float baseWet = smoothstep(0.60, 0.72, puddleNoise) * clamp(tW.z * 1.15 + tW.y * 0.55 + bAsh * 0.65, 0.0, 1.0);
+        float aquiferWater = smoothstep(0.40, 0.60, puddleNoise) * bAq * 0.95;
         tWet = clamp(max(baseWet, aquiferWater), 0.0, 1.0) * (1.0 - smoothstep(0.05, 0.20, slope));
-        tCol = mix(tCol, mix(tCol * 0.56, vec3(0.10, 0.18, 0.24), bAq * 0.65), tWet);
+        tCol = mix(tCol, mix(tCol * 0.56, vec3(0.11, 0.20, 0.27), bAq * 0.68), tWet);
 
         // Subtle glowing volcanic magma cracks strictly on Dominion Citadel basalt bedrock
         float crackN = abs(tNoise(vTWorld.xz * 0.095) - 0.5) + abs(tNoise(vTWorld.xz * 0.23 + 4.1) - 0.5) * 0.45;
-        tMagma = (1.0 - smoothstep(0.015, 0.055, crackN)) * bCit * (1.0 - tW.z) * (1.0 - smoothstep(0.15, 0.4, slope));
+        tMagma = (1.0 - smoothstep(0.015, 0.058, crackN)) * bCit * (1.0 - tW.z) * (1.0 - smoothstep(0.15, 0.4, slope));
         diffuseColor.rgb *= tCol;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.45, 0.26, 0.06) * tMagma * 0.9;`)
+        float mPulse = 0.85 + 0.15 * sin(uTime * 2.2 + vTWorld.x * 0.15);
+        totalEmissiveRadiance += vec3(1.55, 0.28, 0.06) * tMagma * 0.95 * mPulse;`)
       .replace('#include <roughnessmap_fragment>', `
         vec3 tArm = texture2D(tRockArm, uvR).rgb * tW.x;
         if (tW.y > 0.01) tArm += texture2D(tMudArm, uvM).rgb * tW.y;
         if (tW.z > 0.01) tArm += texture2D(tAspArm, uvA).rgb * tW.z;
-        float roughnessFactor = mix(clamp(tArm.g * 1.05, 0.52, 1.0), 0.18, tWet);
-        diffuseColor.rgb *= mix(1.0, tArm.r, 0.75);`)
+        float roughnessFactor = mix(clamp(tArm.g * 1.04, 0.50, 1.0), 0.14, tWet);
+        diffuseColor.rgb *= mix(1.0, tArm.r, 0.78);`)
       .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', `
         vec3 nSum = texture2D(normalMap, uvR).xyz * tW.x;
         if (tW.y > 0.01) nSum += texture2D(tMudN, uvM).xyz * tW.y;
         if (tW.z > 0.01) nSum += texture2D(tAspN, uvA).xyz * tW.z;
-        // Flatten puddle normals smoothly so reflections read like glossy water/oil slicks
-        vec3 mapN = mix(nSum * 2.0 - 1.0, vec3(0.0, 0.0, 1.0), tWet * 0.85);`);
+        vec3 nDetail = texture2D(normalMap, uvR * 3.7).xyz * 2.0 - 1.0;
+        vec3 baseN = normalize((nSum * 2.0 - 1.0) + nDetail * 0.28);
+        // Subtle animated wind ripples on standing water & rain puddles
+        float ripX = sin(vTWorld.x * 2.8 + uTime * 2.1 + vTWorld.z * 0.7) * 0.035;
+        float ripY = cos(vTWorld.z * 3.1 - uTime * 1.8 + vTWorld.x * 0.5) * 0.035;
+        vec3 mapN = mix(baseN, normalize(vec3(ripX, ripY, 1.0)), tWet * 0.88);`);
   };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
-  return mesh;
+  return { mesh, update(t: number) { uTime.value = t; } };
 }
