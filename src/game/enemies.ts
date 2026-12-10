@@ -12,7 +12,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-function staticModel(g: Game, name: ModelName, size: number, yawOffset = 0) {
+function staticModel(g: Game, name: ModelName, size: number, yawOffset = 0, opts: { tint?: number; metalness?: number; roughness?: number; normalScale?: number; env?: number } = {}) {
   const src = g.assets.get(name)!.scene;
   const o = src.clone(true);
   const box = new THREE.Box3().setFromObject(o);
@@ -21,12 +21,18 @@ function staticModel(g: Game, name: ModelName, size: number, yawOffset = 0) {
   o.scale.setScalar(s);
   o.position.set(-c.x * s, -box.min.y * s, -c.z * s);
   const mats: THREE.MeshStandardMaterial[] = [];
+  const ns = opts.normalScale ?? 1.85;
   o.traverse((m) => {
     const mesh = m as THREE.Mesh;
     if (mesh.isMesh) {
       const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-      mat.emissive = new THREE.Color(0); mat.metalness = 0.35; mat.envMapIntensity = 0.8;
-      repairTripoTexture(mat); mesh.material = mat; mats.push(mat); mesh.castShadow = true;
+      mat.emissive = new THREE.Color(0);
+      mat.metalness = opts.metalness ?? 0.42;
+      mat.roughness = Math.max(mat.roughness, opts.roughness ?? 0.52);
+      mat.envMapIntensity = opts.env ?? 0.88;
+      if (opts.tint !== undefined) mat.color.multiply(new THREE.Color(opts.tint));
+      if (mat.normalMap) mat.normalScale.set(ns, ns);
+      repairTripoTexture(mat, 'mech'); mesh.material = mat; mats.push(mat); mesh.castShadow = true; mesh.receiveShadow = true;
     }
   });
   const holder = new THREE.Group(); holder.add(o); holder.rotation.y = yawOffset;
@@ -99,14 +105,23 @@ export abstract class Enemy implements Damageable {
 
 function combatPropPart(g: Game, partName: string) {
   const src = g.assets.get('combat_props')?.scene.getObjectByName(partName);
-  const root = src ? src.clone(true) : new THREE.Group();
+  // Wrap in a parent Group so overwriting `root.position` never clobbers meshopt's quantized node offset!
+  const root = new THREE.Group();
+  if (src) root.add(src.clone(true));
   const mats: THREE.MeshStandardMaterial[] = [];
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     const mat = (m.material as THREE.MeshStandardMaterial).clone();
-    mat.envMapIntensity = 0.65;
-    if (!/glow/.test(mat.name)) { mat.emissive = new THREE.Color(0); mats.push(mat); }
+    if (/glow/.test(mat.name)) {
+      mat.emissiveIntensity = 1.65;
+    } else {
+      mat.emissive = new THREE.Color(0);
+      mat.envMapIntensity = /steel|gunmetal|dark|brass/.test(mat.name) ? 0.85 : 0.62;
+      if (mat.normalMap) mat.normalScale.set(1.35, 1.35);
+      repairTripoTexture(mat, 'city', false);
+      mats.push(mat);
+    }
     m.material = mat;
     m.castShadow = true; m.receiveShadow = true;
   });
@@ -115,15 +130,23 @@ function combatPropPart(g: Game, partName: string) {
 
 function enemyAddonPart(g: Game, partName: string) {
   const src = g.assets.get('enemy_addons')?.scene.getObjectByName(partName);
-  const root = src ? src.clone(true) : new THREE.Group();
+  // Wrap in a parent Group so positioning/scaling the addon preserves meshopt's quantized node offset!
+  const root = new THREE.Group();
+  if (src) root.add(src.clone(true));
   const mats: THREE.MeshStandardMaterial[] = [];
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     const mat = (m.material as THREE.MeshStandardMaterial).clone();
-    mat.envMapIntensity = 0.72;
-    if (/glow/.test(mat.name)) mat.emissiveIntensity = 1.8;
-    else { mat.emissive = new THREE.Color(0); mats.push(mat); }
+    if (/glow/.test(mat.name)) {
+      mat.emissiveIntensity = 1.85;
+    } else {
+      mat.emissive = new THREE.Color(0);
+      mat.envMapIntensity = 0.85;
+      if (mat.normalMap) mat.normalScale.set(1.4, 1.4);
+      repairTripoTexture(mat, 'city', false);
+      mats.push(mat);
+    }
     m.material = mat;
     m.castShadow = true; m.receiveShadow = true;
   });
@@ -275,7 +298,7 @@ export class Drone extends Enemy {
   private loop?: { set: (v: number, r?: number) => void; stop: () => void };
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
     super(g, proj, player, Math.round(58 * hpScale), 160);
-    const m = staticModel(g, 'drone', 5.5, -Math.PI / 2); this.root = m.root; this.mats = m.mats;
+    const m = staticModel(g, 'drone', 5.5, -Math.PI / 2, { tint: 0xd0d4dc, metalness: 0.45 }); this.root = m.root; this.mats = m.mats;
     this.pos.copy(at); g.scene.add(this.root);
     this.loop = g.audio.loop('drone_loop', 0);
   }
@@ -352,12 +375,11 @@ export class AegisDrone extends Enemy {
 
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
     super(g, proj, player, Math.round(115 * hpScale), 340);
-    const m = staticModel(g, 'drone', 5.2, -Math.PI / 2);
+    const m = staticModel(g, 'drone', 5.2, -Math.PI / 2, { tint: 0x7cb8e8, metalness: 0.48, env: 0.95 });
     const addon = enemyAddonPart(g, 'addon_aegis_ring');
     this.ringObj = addon.root;
-    this.ringObj.position.y = 0.2;
+    this.ringObj.position.y = 0.15;
     m.root.add(this.ringObj);
-    for (const mat of m.mats) mat.color.multiply(new THREE.Color(0x88c8ff));
     this.root = m.root;
     this.mats = [...m.mats, ...addon.mats];
     this.pos.copy(at);
@@ -448,10 +470,10 @@ export class MortarTank extends Enemy {
 
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
     super(g, proj, player, Math.round(350 * hpScale), 560);
-    const m = staticModel(g, 'hover_tank', 10.8, Math.PI / 2);
-    for (const mat of m.mats) mat.color.multiply(new THREE.Color(0xb89476));
+    const m = staticModel(g, 'hover_tank', 10.8, Math.PI / 2, { tint: 0xb69474, metalness: 0.44, normalScale: 2.0 });
     const pod = enemyAddonPart(g, 'addon_mortar_pod');
-    pod.root.position.set(0, m.height * 0.78, -0.4);
+    pod.root.scale.setScalar(1.06);
+    pod.root.position.set(0, m.height * 0.78, -0.15);
     m.root.add(pod.root);
     this.root = m.root;
     this.mats = [...m.mats, ...pod.mats];
@@ -530,7 +552,7 @@ export class HoverTank extends Enemy {
   private height: number;
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
     super(g, proj, player, Math.round(265 * hpScale), 420);
-    const m = staticModel(g, 'hover_tank', 10, Math.PI / 2); this.root = m.root; this.mats = m.mats; this.height = m.height;
+    const m = staticModel(g, 'hover_tank', 10, Math.PI / 2, { tint: 0xd4cfc8, metalness: 0.44, normalScale: 1.95 }); this.root = m.root; this.mats = m.mats; this.height = m.height;
     this.pos.copy(at); g.scene.add(this.root);
     this.chargeLine = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 4, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5),
       new THREE.MeshBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -649,27 +671,14 @@ export class WalkerMech extends Enemy {
     this.maxStagger = tier === 'dreadnought' ? 960 : tier === 'boss' ? 760 : tier === 'ironclad' ? 440 : 0;
     const asset = g.assets.get(tier === 'scout' ? 'scout_mech' : 'boss_mech') ?? g.assets.get('boss_mech')!;
     const height = tier === 'dreadnought' ? 20.5 : tier === 'boss' ? 18 : tier === 'ironclad' ? 14.5 : 10;
-    const tint = tier === 'dreadnought' ? 0x865056 : tier === 'ironclad' ? 0xc09888 : undefined;
-    const visor = tier === 'dreadnought' ? 0xffb820 : tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
-    this.body = new MechBody(asset, height, { tint, visorColor: visor });
-    // Mount custom Blender shoulder Siege Missile Pods on Apex Dreadnought Siegebreaker (aligned to Spine02's +X forward / ±Z lateral rig axes!)
-    if (tier === 'dreadnought') {
-      this.body.root.updateMatrixWorld(true);
-      const ws = new THREE.Vector3();
-      const spine = this.body.bone('Spine02');
-      if (spine) {
-        spine.getWorldScale(ws);
-        const pods = enemyAddonPart(g, 'addon_siege_pods');
-        const b = new THREE.Box3().setFromObject(pods.root);
-        const sz = b.getSize(new THREE.Vector3());
-        const targetW = height * 0.46; // twin shoulder racks flanking the upper torso
-        const s = (targetW / Math.max(sz.x, 1e-4)) / Math.max(ws.x, 1e-4);
-        pods.root.scale.setScalar(s);
-        pods.root.rotation.y = Math.PI * 0.5;
-        pods.root.position.set(-(height * 0.05) / Math.max(ws.x, 1e-4), (height * 0.11) / Math.max(ws.y, 1e-4), 0);
-        spine.add(pods.root);
-      }
-    }
+    // Clean studio PBR finishes per archetype — ZERO crude bolted-on metal plates on sculpted mechs!
+    const tint = tier === 'dreadnought' ? 0x6c4248
+      : tier === 'boss' ? 0xc4b8b0
+        : tier === 'ironclad' ? 0xb88c72 : 0xc8ccc4;
+    const visor = tier === 'dreadnought' ? 0xffc024 : tier === 'ironclad' ? 0xff9a1a : 0xff2a1a;
+    const normalScale = tier === 'dreadnought' ? 2.15 : tier === 'boss' ? 1.95 : 1.85;
+    const env = tier === 'dreadnought' ? 0.94 : 0.78;
+    this.body = new MechBody(asset, height, { tint, visorColor: visor, normalScale, env });
     this.radius = tier === 'dreadnought' ? 7.4 : tier === 'boss' ? 6.5 : tier === 'ironclad' ? 5.2 : 3.8;
     this.root = this.body.root;
     this.walk = tier === 'dreadnought' ? 6.4 : tier === 'boss' ? 6.0 : tier === 'ironclad' ? 6.0 : 7.8;

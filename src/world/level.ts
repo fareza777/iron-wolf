@@ -287,7 +287,8 @@ export class Level {
           if (/glow/.test(srcMat.name)) {
             srcMat.emissiveIntensity = 1.6;
           } else {
-            srcMat.envMapIntensity = /dark|obsidian|blue_stl/.test(srcMat.name) ? 0.9 : 0.55;
+            srcMat.envMapIntensity = /dark|obsidian|blue_stl|copper/.test(srcMat.name) ? 0.92 : 0.60;
+            if (srcMat.normalMap) srcMat.normalScale.set(1.35, 1.35);
             repairTripoTexture(srcMat, 'city', true);
           }
         } else {

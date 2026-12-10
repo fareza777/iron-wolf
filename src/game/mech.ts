@@ -56,7 +56,7 @@ export class MechBody {
   private _n = new THREE.Vector3();
   private _d = new THREE.Vector3();
 
-  constructor(gltf: GLTF, height: number, opts: { tint?: number; visorColor?: number; friendly?: boolean } = {}) {
+  constructor(gltf: GLTF, height: number, opts: { tint?: number; visorColor?: number; friendly?: boolean; normalScale?: number; env?: number } = {}) {
     this.model = cloneSkinned(gltf.scene);
     const box = new THREE.Box3().setFromObject(this.model);
     const size = box.getSize(new THREE.Vector3());
@@ -81,9 +81,10 @@ export class MechBody {
         const mat = (m.material as THREE.MeshStandardMaterial).clone();
         if (opts.tint !== undefined) mat.color.multiply(new THREE.Color(opts.tint));
         mat.emissive = new THREE.Color(0x000000);
-        mat.envMapIntensity = 0.72;
-        mat.color.multiply(new THREE.Color(opts.friendly ? 0xd6d6ce : 0xd2cec8));
-        if (mat.normalMap) mat.normalScale.set(1.8, 1.8);
+        mat.envMapIntensity = opts.env ?? 0.78;
+        mat.color.multiply(new THREE.Color(opts.friendly ? 0xd8d8d0 : 0xd4d0ca));
+        const ns = opts.normalScale ?? 1.85;
+        if (mat.normalMap) mat.normalScale.set(ns, ns);
         m.geometry.computeBoundingBox();
         const gb = m.geometry.boundingBox!;
         const gh = gb.max.y - gb.min.y;
