@@ -116,6 +116,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font
 .wpn { font-size: 16px; font-weight: 700; letter-spacing: .1em; padding: 2px 0; color: #e8dfcf; text-shadow: 0 2px 4px #000; transition: color .2s, opacity .2s; }
 .wpn b { color: var(--amber); margin-right: 8px; font-size: 12px; }
 .wpn.cooldown { opacity: .42; } .wpn i { font-style: normal; color: var(--amber); margin-left: 6px; }
+#w-strike.ready { color: var(--gold); text-shadow: 0 0 12px rgba(255,210,70,.75); }
+#w-strike.ready i { color: var(--gold); }
 #boss { position: absolute; top: 5vh; left: 50%; transform: translateX(-50%); width: 46vw; text-align: center; }
 #boss-name { font-family: 'Teko', sans-serif; font-size: 26px; letter-spacing: .3em; color: #ffd9d3; text-shadow: 0 0 12px rgba(255,40,20,.6); }
 #compass { position: absolute; top: 1.2vh; left: 50%; transform: translateX(-50%); width: 420px; height: 22px; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); }

@@ -153,6 +153,361 @@ function enemyAddonPart(g: Game, partName: string) {
   return { root, mats };
 }
 
+export function massiveKitPart(g: Game, partName: string) {
+  const src = g.assets.get('massive_kit')?.scene.getObjectByName(partName);
+  const root = new THREE.Group();
+  if (src) root.add(src.clone(true));
+  const mats: THREE.MeshStandardMaterial[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    if (/glow|glass/.test(mat.name)) {
+      mat.emissiveIntensity = /glass/.test(mat.name) ? 1.35 : 1.9;
+    } else {
+      mat.emissive = new THREE.Color(0);
+      mat.envMapIntensity = 0.88;
+      if (mat.normalMap) mat.normalScale.set(1.4, 1.4);
+      repairTripoTexture(mat, 'city', false);
+      mats.push(mat);
+    }
+    m.material = mat;
+    m.castShadow = true; m.receiveShadow = true;
+  });
+  return { root, mats };
+}
+
+/** Destructible volatile military munitions & missile warhead cache (massive_kit.glb): triggers huge electric-amber blast! */
+export class AmmoCache extends Enemy {
+  readonly label = 'AMMO CACHE';
+  radius = 3.0;
+  countsAsHostile = false;
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3) {
+    super(g, proj, player, 45, 140);
+    const { root, mats } = massiveKitPart(g, 'ammo_cache');
+    this.mats = mats;
+    this.pos.set(at.x, heightAt(at.x, at.z), at.z);
+    root.position.copy(this.pos);
+    root.rotation.y = Math.random() * Math.PI * 2;
+    this.root = root;
+    g.scene.add(this.root);
+  }
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + 1.4); }
+  update(dt: number) { this.tickFlash(dt); }
+  protected die() {
+    const c = this.center(new THREE.Vector3());
+    this.proj.explode(c, 480, 28, 'all', 2.0);
+    this.g.fx.electricArc(c, 16);
+    this.g.fx.ring(this.pos, 54, 0.6, 0xffaa28);
+    this.g.fx.addFire(this.pos.clone().setY(this.pos.y + 0.8), 1.1, 30);
+    // Secondary warhead cook-off pop 240ms later!
+    later(() => {
+      const p2 = c.clone().add(new THREE.Vector3(rnd(-2.5, 2.5), 1.5, rnd(-2.5, 2.5)));
+      this.g.fx.explosion(p2, 1.1, { debris: 8 });
+      this.g.audio.play('explosion', { pos: p2, volume: 1.0, rate: 1.2, range: 220 });
+    }, 240);
+    this.dispose();
+  }
+}
+
+/** Heavy Dominion Assault Gunship VTOL (Angelo 2.3.0 gunship_vtol): twin chin rotary autocannon + rocket pods + fiery crash! */
+export class AssaultGunship extends Enemy {
+  readonly label = 'ASSAULT GUNSHIP';
+  radius = 5.4;
+  private vel = new THREE.Vector3();
+  private orbitA = Math.random() * Math.PI * 2;
+  private orbitR = rnd(58, 86);
+  private alt = rnd(23, 30);
+  private cannonT = rnd(1.8, 3.0);
+  private rocketT = rnd(5.0, 7.5);
+  private crashing = false;
+  private spin = 0;
+  private bank = 0;
+  private loop?: { set: (v: number, r?: number) => void; stop: () => void };
+
+  constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
+    super(g, proj, player, Math.round(330 * hpScale), 620);
+    const { root, mats } = massiveKitPart(g, 'gunship_vtol');
+    this.root = root;
+    this.mats = mats;
+    this.pos.copy(at);
+    this.pos.y = Math.max(this.pos.y, heightAt(at.x, at.z) + this.alt);
+    this.root.position.copy(this.pos);
+    g.scene.add(this.root);
+    this.loop = g.audio.loop('drone_loop', 0);
+  }
+  center(out: THREE.Vector3) { return out.copy(this.pos); }
+  critY() { return this.pos.y - 0.5; }
+  update(dt: number) {
+    this.tickFlash(dt);
+    const pp = this.player.pos;
+    if (this.crashing) {
+      this.vel.y -= 18 * dt;
+      this.pos.addScaledVector(this.vel, dt);
+      this.spin += dt * 4.2;
+      this.root.rotation.set(0.45 + Math.sin(this.spin) * 0.25, this.root.rotation.y + dt * 3.8, this.spin * 0.6);
+      this.root.position.copy(this.pos);
+      if (Math.random() < 0.9) this.g.fx.smoke.spawn({ pos: this.pos, life: 2.2, size: 2.6, sizeEnd: 9.5, color: 0x1a1612, alpha: 0.78, alphaEnd: 0, drag: 0.9 });
+      this.g.fx.fire.spawn({ pos: this.pos, life: 0.25, size: 3.4, color: 0xff9228, alpha: 1.3, alphaEnd: 0 });
+      const gh = heightAt(this.pos.x, this.pos.z);
+      if (this.pos.y <= gh + 1.5) {
+        this.pos.y = gh + 0.8;
+        this.g.fx.explosion(this.pos, 2.0, { debris: 18, ground: true });
+        this.g.fx.ring(this.pos, 46, 0.6, 0xff7028);
+        this.g.audio.play('explosion', { pos: this.pos, volume: 1.4, rate: 0.7, range: 300 });
+        this.g.fx.addFire(this.pos.clone().setY(gh + 1.0), 1.1, 45);
+        this.crashing = false;
+        this.dispose();
+      }
+      return;
+    }
+    if (!this.alive) return;
+    this.orbitA += dt * (15 / this.orbitR);
+    const target = v1.set(pp.x + Math.cos(this.orbitA) * this.orbitR, 0, pp.z + Math.sin(this.orbitA) * this.orbitR);
+    target.y = Math.max(heightAt(target.x, target.z), pp.y) + this.alt + Math.sin(this.orbitA * 2) * 2.5;
+    const desired = target.sub(this.pos).clampLength(0, 26);
+    this.vel.lerp(desired, Math.min(1, dt * 1.1));
+    this.pos.addScaledVector(this.vel, dt);
+    const minH = heightAt(this.pos.x, this.pos.z) + 14;
+    if (this.pos.y < minH) this.pos.y = minH;
+    this.root.position.copy(this.pos);
+
+    const toP = v2.subVectors(this.player.center(new THREE.Vector3()), this.pos);
+    const wantYaw = Math.atan2(toP.x, toP.z);
+    const curYaw = this.root.rotation.y + THREE.MathUtils.clamp(wrap(wantYaw - this.root.rotation.y), -dt * 1.8, dt * 1.8);
+    const rightX = Math.cos(curYaw), rightZ = -Math.sin(curYaw);
+    const lat = this.vel.x * rightX + this.vel.z * rightZ;
+    this.bank += (THREE.MathUtils.clamp(-lat * 0.022, -0.34, 0.34) - this.bank) * Math.min(1, dt * 3);
+    this.root.rotation.set(0.10, curYaw, this.bank);
+    this.loop?.set(Math.max(0, 0.34 - toP.length() / 700), 0.68);
+    this.damageFx(dt, this.pos);
+
+    // Weapon 1: Chin twin rotary autocannon 6-round burst
+    this.cannonT -= dt;
+    if (this.cannonT <= 0 && this.player.alive && toP.length() < 220) {
+      this.cannonT = rnd(2.8, 4.2);
+      const aim = this.player.center(new THREE.Vector3()).add(this.player.vel.clone().multiplyScalar(0.5));
+      for (let i = 0; i < 6; i++) later(() => {
+        if (!this.alive) return;
+        const from = this.pos.clone().add(new THREE.Vector3(Math.sin(curYaw) * 4.5, -1.2, Math.cos(curYaw) * 4.5));
+        const dir = aim.clone().add(new THREE.Vector3(rnd(-3.5, 3.5), rnd(-2, 2), rnd(-3.5, 3.5))).sub(from).normalize();
+        this.proj.bolt(from, dir.multiplyScalar(120), 6.5, 'enemy', 0xff6a28, 0.85);
+        this.g.audio.play('cannon', { pos: from, volume: 0.48, rate: 1.45, range: 200, minGap: 0.05 });
+        if (i === 0) this.g.fx.muzzle(from, dir, 1.2, 0xff9a38);
+      }, i * 85);
+    }
+
+    // Weapon 2: Under-wing twin rocket pod salvo with ground telegraph!
+    this.rocketT -= dt;
+    if (this.rocketT <= 0 && this.player.alive && toP.length() < 235) {
+      this.rocketT = rnd(6.5, 8.8);
+      for (const s of [-1, 1]) later(() => {
+        if (!this.alive) return;
+        const from = this.pos.clone().add(new THREE.Vector3(rightX * s * 3.0, -0.6, rightZ * s * 3.0));
+        const tgt = this.player.pos.clone().add(this.player.vel.clone().multiplyScalar(0.6)).add(new THREE.Vector3(rnd(-7, 7), 0, rnd(-7, 7)));
+        tgt.y = heightAt(tgt.x, tgt.z);
+        this.g.fx.telegraph(tgt, 8.0, 1.4, 0xff4020);
+        this.proj.missile(from, new THREE.Vector3(Math.sin(curYaw), -0.25, Math.cos(curYaw)).normalize(), 64, 'enemy', undefined, tgt, 34, 2.2);
+        this.g.audio.play('missile', { pos: from, volume: 0.75, rate: 1.05, range: 240 });
+      }, s > 0 ? 220 : 0);
+    }
+  }
+  protected die() {
+    this.crashing = true;
+    this.vel.y = 5;
+    this.loop?.stop();
+    this.g.fx.explosion(this.pos, 0.95, { debris: 6, ground: false });
+    this.g.audio.play('explosion', { pos: this.pos, volume: 1.0, rate: 1.0, range: 280 });
+  }
+  dispose() { super.dispose(); this.loop?.stop(); }
+}
+
+/** Orbital Kinetic Assault Drop-Pod manager: drops armored capsules from orbit before enemy reinforcements emerge! */
+export class DropPodSystem {
+  private pods: { root: THREE.Object3D; pos: THREE.Vector3; targetY: number; vy: number; landed: boolean; life: number; onLand: () => void }[] = [];
+  constructor(private g: Game) {}
+
+  drop(at: THREE.Vector3, onLand: () => void) {
+    const { root } = massiveKitPart(this.g, 'drop_pod');
+    const gy = heightAt(at.x, at.z);
+    const pos = new THREE.Vector3(at.x, gy + 148, at.z);
+    root.position.copy(pos);
+    root.rotation.y = Math.random() * Math.PI * 2;
+    this.g.scene.add(root);
+    this.g.fx.telegraph(new THREE.Vector3(at.x, gy, at.z), 9.5, 1.15, 0xff8c28);
+    this.pods.push({ root, pos, targetY: gy - 0.35, vy: -128, landed: false, life: 13.0, onLand });
+  }
+
+  update(dt: number) {
+    for (let i = this.pods.length - 1; i >= 0; i--) {
+      const p = this.pods[i];
+      if (!p.landed) {
+        p.pos.y += p.vy * dt;
+        p.root.position.copy(p.pos);
+        // Blazing orbital re-entry fire & smoke streak
+        this.g.fx.fire.spawn({ pos: p.pos.clone().add(new THREE.Vector3(0, 3.2, 0)), vel: new THREE.Vector3(rnd(-2, 2), 18, rnd(-2, 2)), life: 0.22, size: 3.4, sizeEnd: 1.2, color: 0xffb858, colorEnd: 0xff3a10, alpha: 1.4, alphaEnd: 0 });
+        this.g.fx.smoke.spawn({ pos: p.pos.clone().add(new THREE.Vector3(0, 4.5, 0)), vel: new THREE.Vector3(rnd(-3, 3), 10, rnd(-3, 3)), life: 1.4, size: 2.8, sizeEnd: 8.5, color: 0x302824, alpha: 0.6, alphaEnd: 0, drag: 1.2 });
+        if (p.pos.y <= p.targetY) {
+          p.pos.y = p.targetY;
+          p.root.position.copy(p.pos);
+          p.landed = true;
+          this.g.fx.dropPodImpact(p.pos, 32, 0xff9a38);
+          this.g.audio.play('explosion', { pos: p.pos, volume: 1.2, rate: 0.72, range: 260 });
+          p.onLand();
+        }
+      } else {
+        p.life -= dt;
+        if (p.life > 4 && Math.random() < dt * 4) {
+          this.g.fx.smoke.spawn({ pos: p.pos.clone().add(new THREE.Vector3(rnd(-1, 1), 3.6, rnd(-1, 1))), vel: new THREE.Vector3(rnd(-1, 1), 4.5, rnd(-1, 1)), life: 1.6, size: 1.6, sizeEnd: 5.5, color: 0x24201c, alpha: 0.45, alphaEnd: 0, drag: 1 });
+        }
+        if (p.life <= 0) {
+          this.g.scene.remove(p.root);
+          this.pods.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  clear() {
+    for (const p of this.pods) this.g.scene.remove(p.root);
+    this.pods.length = 0;
+  }
+}
+
+/** Allied 7th Lance AI Wingman (WOLF-2 KESTREL) — clean sculpted Cobalt-Silver mech (ZERO bolted-on plates!) fighting alongside Mara! */
+export class AlliedWingman implements Damageable {
+  team = 'player' as const;
+  alive = true;
+  metal = true;
+  radius = 4.0;
+  readonly label = 'WOLF-2 KESTREL';
+  hp = 1200;
+  readonly maxHp = 1200;
+  readonly pos = new THREE.Vector3();
+  readonly body: MechBody;
+  private yaw = 0;
+  private vel = new THREE.Vector3();
+  private fireT = 1.0;
+  private missileT = 4.5;
+  private strafeA = 0;
+  private downT = 0;
+
+  constructor(private g: Game, private proj: Projectiles, private player: Player, at: THREE.Vector3) {
+    const asset = g.assets.get('scout_mech') ?? g.assets.get('player_mech')!;
+    // Clean Cobalt-Silver 7th Lance PBR finish with bright cyan visor — zero tacked-on plates!
+    this.body = new MechBody(asset, 11.4, { friendly: true, tint: 0x7aa4cc, visorColor: 0x4ce8ff, normalScale: 1.95, env: 0.92 });
+    this.pos.set(at.x, heightAt(at.x, at.z), at.z);
+    this.yaw = player.rig.yaw;
+    this.body.root.position.copy(this.pos);
+    this.body.root.rotation.y = this.yaw;
+    g.scene.add(this.body.root);
+    this.body.placeFeet();
+    g.targets.push(this);
+  }
+
+  center(out: THREE.Vector3) { return out.copy(this.pos).setY(this.pos.y + this.body.height * 0.6); }
+
+  damage(amount: number, at: THREE.Vector3) {
+    if (!this.alive) return;
+    this.hp -= amount * 0.65;
+    this.body.recordImpact(at, Math.max(0, this.hp) / this.maxHp, this.g.fx);
+    this.body.flash(0.6);
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.alive = false;
+      this.downT = 16;
+      this.g.fx.electricArc(this.center(new THREE.Vector3()), 12);
+      this.g.hud.radio('HASK', 'Wolf-2 armor critical — Kestrel rebooting emergency core!', 3.2);
+    }
+  }
+
+  update(dt: number, enemies: Enemy[]) {
+    if (!this.alive) {
+      this.downT -= dt;
+      this.body.setLocomotion(0, 8, 13, dt);
+      this.body.setMotion(this.vel.set(0, 0, 0), true);
+      this.body.update(dt);
+      if (this.downT <= 0) {
+        this.alive = true;
+        this.hp = this.maxHp;
+        this.body.restoreArmor();
+        this.g.fx.ring(this.pos, 26, 0.5, 0x7fe3ff);
+        this.g.hud.radio('HASK', 'Wolf-2 back online and covering your flank!', 3.0);
+      }
+      return;
+    }
+    this.strafeA += dt * 0.55;
+    // Follow player's right-flank dynamically at ~24-32m so Wolf-2 never blocks Mara's aim!
+    const px = this.player.pos.x + Math.cos(this.player.rig.yaw + 0.8 + Math.sin(this.strafeA) * 0.4) * 28;
+    const pz = this.player.pos.z - Math.sin(this.player.rig.yaw + 0.8 + Math.sin(this.strafeA) * 0.4) * 28;
+    const toGoal = v1.set(px - this.pos.x, 0, pz - this.pos.z);
+    const dGoal = toGoal.length();
+    // If player teleports/advances far, leap cleanly to keep pace
+    if (dGoal > 160) {
+      this.pos.set(px, heightAt(px, pz), pz);
+      this.body.placeFeet();
+    } else {
+      const spd = dGoal > 45 ? 16.5 : dGoal > 12 ? 10.5 : 0;
+      const want = spd > 0 ? toGoal.normalize().multiplyScalar(spd) : toGoal.set(0, 0, 0);
+      this.vel.lerp(want, Math.min(1, dt * 2.2));
+      this.pos.addScaledVector(this.vel, dt);
+      this.g.level.resolve(this.pos, this.radius, this.body.height);
+      this.pos.y = heightAt(this.pos.x, this.pos.z);
+    }
+
+    // Pick nearest live hostile within 175m
+    let tgt: Enemy | null = null, bestD = 175;
+    for (const e of enemies) {
+      if (!e.alive || !e.countsAsHostile) continue;
+      const d = e.pos.distanceTo(this.pos);
+      if (d < bestD) { bestD = d; tgt = e; }
+    }
+
+    const sp = this.vel.length();
+    if (sp > 0.6) this.yaw += THREE.MathUtils.clamp(wrap(Math.atan2(this.vel.x, this.vel.z) - this.yaw), -dt * 2.2, dt * 2.2);
+    const aimYaw = tgt ? Math.atan2(tgt.pos.x - this.pos.x, tgt.pos.z - this.pos.z) : this.player.rig.yaw;
+    let twist = wrap(aimYaw - this.yaw);
+    if (Math.abs(twist) > 1.4) { this.yaw += THREE.MathUtils.clamp(twist, -dt * 2.5, dt * 2.5); twist = wrap(aimYaw - this.yaw); }
+    this.body.torsoYaw = twist;
+    this.body.setLocomotion(sp, 8.5, 14.5, dt);
+    this.body.root.position.copy(this.pos);
+    this.body.root.rotation.y = this.yaw;
+    this.body.setMotion(this.vel, true);
+    this.body.update(dt);
+
+    if (tgt) {
+      this.fireT -= dt;
+      if (this.fireT <= 0) {
+        this.fireT = rnd(1.1, 1.8);
+        const side = Math.random() < 0.5 ? 'L' : 'R';
+        const from = this.body.weaponTip(side, new THREE.Vector3());
+        const dir = tgt.center(new THREE.Vector3()).add(new THREE.Vector3(rnd(-1.8, 1.8), rnd(-1, 1), rnd(-1.8, 1.8))).sub(from).normalize();
+        for (let i = 0; i < 3; i++) later(() => {
+          if (!this.alive || !tgt!.alive) return;
+          this.proj.bolt(from, dir.clone().multiplyScalar(155), 14, 'player', 0x7fe3ff, 0.85);
+          this.g.audio.play('cannon', { pos: from, volume: 0.35, rate: 1.25, range: 160, minGap: 0.06 });
+        }, i * 100);
+        this.g.fx.muzzle(from, dir, 0.9, 0x7fe3ff);
+        this.body.rig.kick(side === 'L' ? 0 : 1, 0.8);
+      }
+      this.missileT -= dt;
+      if (this.missileT <= 0 && bestD > 25) {
+        this.missileT = rnd(6.5, 9.0);
+        const from = this.body.weaponTip('R', new THREE.Vector3());
+        const dir = new THREE.Vector3(Math.sin(aimYaw), 0.7, Math.cos(aimYaw)).normalize();
+        this.proj.missile(from, dir, 62, 'player', tgt, tgt.center(new THREE.Vector3()), 26, 2.5);
+        this.g.audio.play('missile', { pos: from, volume: 0.5, rate: 1.1, range: 180 });
+      }
+    }
+  }
+
+  dispose() {
+    this.g.scene.remove(this.body.root);
+    const idx = this.g.targets.indexOf(this);
+    if (idx >= 0) this.g.targets.splice(idx, 1);
+  }
+}
+
 /** Destructible 3-tank military fuel skid (Blender hard-surface combat_props.glb): shoot for a 24m chain-reaction blast! */
 export class ExplosiveBarrel extends Enemy {
   readonly label = 'FUEL RACK';
@@ -730,9 +1085,10 @@ export class WalkerMech extends Enemy {
     this.flashT > 0 && this.body.flash(this.flashT);
     this.flashT = 0;
     if (!this.alive || this.intro) { this.body.setLocomotion(0, this.walk, this.run, dt); this.sync(); this.body.update(dt); return; }
-    // Armor Break / Staggered state: boss halts attacks and sparks violently for 2.4s
+    // Armor Break / Staggered state: boss halts attacks, exposes blazing reactor core & sparks violently for 2.4s
     if (this.staggeredT > 0) {
       this.staggeredT = Math.max(0, this.staggeredT - dt);
+      this.body.setStaggerCore(this.staggeredT > 0);
       this.stagger = (this.staggeredT / 2.4) * this.maxStagger;
       this.vel.multiplyScalar(Math.max(0, 1 - dt * 5));
       this.body.setLocomotion(0, this.walk, this.run, dt);
@@ -741,13 +1097,16 @@ export class WalkerMech extends Enemy {
       this.body.update(dt);
       if (Math.random() < dt * 7) this.g.fx.electricArc(this.center(new THREE.Vector3()), 6);
       return;
-    } else if (this.maxStagger > 0 && this.stagger > 0) {
-      this.stagger = Math.max(0, this.stagger - 28 * dt);
-      // Weakpoint overload visual cue when Stagger >= 65% so players instinctively aim for the head/reactor!
-      if (this.stagger / this.maxStagger >= 0.65 && Math.random() < dt * 6) {
-        const headP = this.body.boneWorld('Head', new THREE.Vector3());
-        this.g.fx.glow.spawn({ pos: headP, life: 0.08, size: 3.4, color: 0x7fe3ff, alpha: 1.8, alphaEnd: 0 });
-        this.g.fx.electricArc(headP, 4);
+    } else if (this.maxStagger > 0) {
+      this.body.setStaggerCore(false);
+      if (this.stagger > 0) {
+        this.stagger = Math.max(0, this.stagger - 28 * dt);
+        // Weakpoint overload visual cue when Stagger >= 65% so players instinctively aim for the head/reactor!
+        if (this.stagger / this.maxStagger >= 0.65 && Math.random() < dt * 6) {
+          const headP = this.body.boneWorld('Head', new THREE.Vector3());
+          this.g.fx.glow.spawn({ pos: headP, life: 0.08, size: 3.4, color: 0x7fe3ff, alpha: 1.8, alphaEnd: 0 });
+          this.g.fx.electricArc(headP, 4);
+        }
       }
     }
     const pp = this.player.pos;
@@ -923,10 +1282,17 @@ export class WalkerMech extends Enemy {
     const g = this.g;
     const isTitan = this.tier === 'boss' || this.tier === 'dreadnought';
     const isMajor = this.tier !== 'scout';
+    this.body.setStaggerCore(false);
     this.body.playOnce('death', 0.3);
     const c = this.center(new THREE.Vector3());
     g.fx.explosion(c, isMajor ? 1.8 : 1.2);
     g.audio.play('explosion', { pos: c, volume: 1.4, range: 300 });
+    // Cinematic Slow-Mo Finisher (1.15s real time) when any Boss Titan falls!
+    if (isMajor && !g.input.qa) {
+      g.timeScale = 0.28;
+      g.fx.ring(this.pos, isTitan ? 95 : 64, 0.75, 0xffaa44);
+      setTimeout(() => { if (g.timeScale > 0 && g.timeScale < 0.9) g.timeScale = 1.0; }, 1150);
+    }
     const n = isTitan ? 10 : this.tier === 'ironclad' ? 6 : 3;
     for (let i = 1; i <= n; i++) later(() => {
       const p = this.center(new THREE.Vector3()).add(new THREE.Vector3(rnd(-4, 4), rnd(-5, 4), rnd(-4, 4)));

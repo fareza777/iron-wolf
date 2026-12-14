@@ -35,6 +35,7 @@ const ASSETS = {
   combat_props: { src: 'combat_props', tex: 512, occ: 512, q: 82 },
   biome_kit: { src: 'biome_kit', tex: 512, occ: 512, q: 80 },
   enemy_addons: { src: 'enemy_addons', tex: 512, occ: 512, q: 82 },
+  massive_kit: { src: 'massive_kit', tex: 512, occ: 512, q: 82 },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],

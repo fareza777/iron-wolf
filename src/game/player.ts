@@ -43,6 +43,10 @@ export class Player implements Damageable {
   ventCd = 0;
   shieldCd = 0;
   shieldT = 0;
+  strikeCharge = 35;
+  slamCd = 0;
+  private slamming = false;
+  onAirStrike?: (target: THREE.Vector3) => void;
   private shieldMesh!: THREE.Mesh;
   private shieldMat!: THREE.ShaderMaterial;
   onShieldBlock?: () => void;
@@ -101,6 +105,7 @@ export class Player implements Damageable {
     this.armor = this.maxArmor; this.heat = 0; this.fuel = this.maxFuel;
     this.alive = true; this.invulnerable = false; this.shutdown = 0; this.dashCd = 0; this.dashT = 0; this.ventCd = 0;
     this.missileCd = 0; this.laserCd = 0; this.laserT = 0; this.overdriveT = 0;
+    this.slamCd = 0; this.slamming = false; this.strikeCharge = Math.max(this.strikeCharge, 35);
     this.body.endOneShot(0);
     this.body.restoreArmor();
     this.syncBody();
@@ -191,7 +196,17 @@ export class Player implements Damageable {
     this.g.hud.warn('OVERDRIVE ACTIVE — ZERO HEAT & MAX JETS', 2.0);
   }
 
-  onEnemyKill() {
+  addStrikeCharge(amt: number) {
+    const prev = this.strikeCharge;
+    this.strikeCharge = Math.min(100, this.strikeCharge + amt);
+    if (prev < 100 && this.strikeCharge >= 100) {
+      this.g.audio.play('ui_beep', { volume: 0.75, rate: 1.65 });
+      this.g.hud.warn('LONG NIGHT AIR-STRIKE [G] READY!', 1.8);
+    }
+  }
+
+  onEnemyKill(isBoss = false) {
+    this.addStrikeCharge(isBoss ? 45 : 18);
     if (this.g.mods.killCooldown) {
       this.missileCd = Math.max(0, this.missileCd - 1.2);
       this.laserCd = Math.max(0, this.laserCd - 1.0);
@@ -310,6 +325,11 @@ export class Player implements Damageable {
     if (this.controllable && this.alive && inp.hit('KeyR') && this.ventCd <= 0 && this.heat > 18) {
       this.triggerCoolantVent();
     }
+    this.slamCd = Math.max(0, this.slamCd - dt);
+    if (canAct && inp.hit('KeyG') && this.strikeCharge >= 100) {
+      this.strikeCharge = 0;
+      this.onAirStrike?.(this.aimPoint.clone());
+    }
     if (canAct && inp.hit('KeyF') && this.shieldCd <= 0 && this.shieldT <= 0) {
       this.shieldT = 1.65;
       this.shieldCd = 9.5;
@@ -364,8 +384,16 @@ export class Player implements Damageable {
       }
     }
 
-    // --- jump jets
-    const jetting = canAct && inp.down('Space') && (this.fuel > 0 || this.overdriveT > 0);
+    // --- jump jets & Kinetic Ground Slam (press C while airborne!)
+    const altNow = this.pos.y - heightAt(this.pos.x, this.pos.z);
+    if (canAct && !this.grounded && !this.slamming && this.slamCd <= 0 && altNow > 3.2 && inp.hit('KeyC')) {
+      this.slamming = true;
+      this.slamCd = 5.5;
+      this.vy = -58;
+      this.g.audio.play('missile', { volume: 0.85, rate: 0.75 });
+      this.g.fx.ring(this.pos, 18, 0.3, 0x7fe3ff);
+    }
+    const jetting = canAct && !this.slamming && inp.down('Space') && (this.fuel > 0 || this.overdriveT > 0);
     if (jetting) {
       this.vy += PLAYER.jetForce * dt;
       if (this.overdriveT <= 0) {
@@ -377,7 +405,11 @@ export class Player implements Damageable {
     } else if (this.grounded) {
       this.fuel = Math.min(this.maxFuel, this.fuel + 22 * dt);
     }
-    this.jet?.set(jetting || this.dashT > 0 ? 0.5 : 0, this.dashT > 0 ? 1.3 : 1);
+    if (this.slamming) {
+      this.vy = Math.min(this.vy, -58);
+      this.g.fx.glow.spawn({ pos: this.pos.clone().add(new THREE.Vector3(0, 2, 0)), life: 0.08, size: 4.5, color: 0x7fe3ff, alpha: 1.8, alphaEnd: 0 });
+    }
+    this.jet?.set(jetting || this.dashT > 0 || this.slamming ? 0.55 : 0, this.slamming ? 1.55 : this.dashT > 0 ? 1.3 : 1);
     this.vy -= PLAYER.gravity * dt;
     this.vy = Math.min(this.vy, 15);
 
@@ -389,7 +421,26 @@ export class Player implements Damageable {
     if (r > maxR) { this.pos.x *= maxR / r; this.pos.z *= maxR / r; }
     const gh = heightAt(this.pos.x, this.pos.z);
     if (this.pos.y <= gh && (!rig.cinematic || this.controllable)) {
-      if (!this.grounded && this.vy < -8) this.land(-this.vy);
+      if (this.slamming) {
+        this.slamming = false;
+        this.pos.y = gh;
+        this.body.rig.squash(0.85);
+        this.g.fx.dropPodImpact(this.pos, 48, 0x7fe3ff);
+        this.g.audio.play('explosion', { pos: this.pos, volume: 1.35, rate: 0.65, range: 260 });
+        this.g.fx.shake = Math.min(1.0, this.g.fx.shake + 0.72);
+        this.g.hitstop = 0.04;
+        // Heavy 24m Kinetic Shockwave Slam (crushes nearby enemies & builds huge Boss Stagger!)
+        for (const t of this.g.targets) {
+          if (!t.alive || t.team !== 'enemy') continue;
+          const d = t.center(v1).distanceTo(this.pos);
+          if (d < 24 + t.radius) {
+            const falloff = 1 - Math.min(0.6, d / (24 + t.radius));
+            const dmg = Math.round(260 * falloff);
+            t.damage(dmg, this.pos, false, 2.4);
+            this.g.onDamageNumber?.(t, t.center(v1).clone(), dmg, 'stagger');
+          }
+        }
+      } else if (!this.grounded && this.vy < -8) this.land(-this.vy);
       this.pos.y = gh; this.vy = 0; this.grounded = true;
     } else if (this.pos.y > gh + 0.3) this.grounded = false;
     else this.grounded = true;

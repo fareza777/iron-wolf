@@ -50,6 +50,8 @@ export class MechBody {
   private jetMat?: THREE.MeshBasicMaterial;
   private visorMat?: THREE.MeshBasicMaterial;
   private heatMat?: THREE.MeshBasicMaterial;
+  private coreMesh?: THREE.Mesh;
+  private coreMat?: THREE.MeshBasicMaterial;
   private enraged = false;
   private plumes = new JetPlumes(4);
   private jetOn = false;
@@ -149,7 +151,18 @@ export class MechBody {
       const slit = new THREE.Mesh(new THREE.BoxGeometry(0.03 * this.height * invS, 0.06 * this.height * invS, 0.14 * this.height * invS), this.heatMat);
       slit.position.set(-0.095 * this.height * invS, 0.065 * this.height * invS, 0);
       backBone.add(slit);
+      // Recessed chest reactor core glow (hidden normally, blazes cyan-gold when Boss is STAGGERED!)
+      this.coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7fe8ff).multiplyScalar(3.4), transparent: true, opacity: 0.9, toneMapped: false });
+      this.coreMesh = new THREE.Mesh(new THREE.SphereGeometry(0.045 * this.height * invS, 10, 8), this.coreMat);
+      this.coreMesh.position.set(0.085 * this.height * invS, 0.02 * this.height * invS, 0);
+      this.coreMesh.visible = false;
+      backBone.add(this.coreMesh);
     }
+  }
+
+  setStaggerCore(on: boolean) {
+    if (this.coreMesh) this.coreMesh.visible = on;
+    if (this.heatMat && on) this.heatMat.color.setHex(0x7fe8ff).multiplyScalar(3.2);
   }
 
   /** Stamp a tight scorch mark at impact point, launch flying metal armor spall on major damage milestones, and engage subtle limp below 30% HP. */

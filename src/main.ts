@@ -3,7 +3,7 @@ import { Renderer, type Quality } from './core/renderer';
 import { Input } from './core/input';
 import { Audio } from './core/audio';
 import { Assets } from './core/assets';
-import { patchFog, createSky, createLights, createAtmosphereMood, createDropship } from './world/atmosphere';
+import { patchFog, createSky, createLights, createAtmosphereMood, createDropship, createDistantWar, createBiomeWeather } from './world/atmosphere';
 import { createTerrain, heightAt } from './world/terrain';
 import { Level } from './world/level';
 import { createScatter } from './world/scatter';
@@ -20,8 +20,8 @@ import { loadMedals, saveMedals, unlockMedal, MEDALS } from './game/medals';
 import { WORLD } from './config';
 import { crazy } from './platform';
 import { Autopilot } from './game/autopilot';
-import { AegisDrone, Drone, Enemy, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './game/enemies';
-import { tickSchedule } from './core/schedule';
+import { AegisDrone, AssaultGunship, Drone, Enemy, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './game/enemies';
+import { later, tickSchedule } from './core/schedule';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -96,6 +96,8 @@ async function boot() {
   const lights = createLights(scene);
   const atmosphereMood = createAtmosphereMood(scene, sky, lights);
   const dropship = createDropship(scene);
+  const distantWar = createDistantWar(scene, assets);
+  const biomeWeather = createBiomeWeather(scene);
   renderer.bindSun(lights.sun);
   const dbg = new URLSearchParams(location.search);
   if (dbg.has('nosun')) lights.sun.intensity = 0;
@@ -167,6 +169,7 @@ async function boot() {
   };
   g.onCrit = () => {
     g.stats.score += 45;
+    player.addStrikeCharge(7);
     if (g.stats.crits >= 25) awardMedal('sharpshooter');
   };
   g.onKill = (name, boss, baseScore = 200) => {
@@ -177,11 +180,36 @@ async function boot() {
     const pts = Math.round(baseScore * (1 + Math.min(4, (g.stats.combo - 1) * 0.25)));
     g.stats.score += pts;
     addScrap(boss ? 120 : 25);
-    player.onEnemyKill();
+    player.onEnemyKill(boss);
     hud.killFeed(name, pts);
     audio.play('ui_beep', { volume: 0.5, rate: boss ? 0.7 : 0.95 });
     g.hitstop = boss ? 0.05 : 0.035;
     fx.shake = Math.min(1.2, fx.shake + 0.25);
+  };
+
+  // Tactical Air-Support [G]: Call Dropship Long Night for a rolling 7-bomb Kinetic Carpet Strike on aimPoint!
+  player.onAirStrike = (target) => {
+    const dir = new THREE.Vector3(Math.sin(player.rig.yaw), 0, Math.cos(player.rig.yaw)).normalize();
+    const center = target.clone();
+    if (center.distanceTo(player.pos) > 145) center.copy(player.pos).addScaledVector(dir, 85);
+    center.y = heightAt(center.x, center.z);
+    const flyFrom = center.clone().addScaledVector(dir, -170).setY(center.y + 74);
+    const flyTo = center.clone().addScaledVector(dir, 195).setY(center.y + 84);
+    hud.radio('HASK', 'Long Night on attack vector — kinetic carpet strike inbound! Danger close!', 3.6);
+    hud.warn('ORBITAL CARPET STRIKE INBOUND', 2.0);
+    audio.play('ui_beep', { volume: 0.85, rate: 1.4 });
+    dropship.flyby(flyFrom, flyTo, 4.4);
+    for (let i = 0; i < 7; i++) {
+      const p = center.clone().addScaledVector(dir, (i - 3) * 14).add(new THREE.Vector3((Math.random() - 0.5) * 10, 0, (Math.random() - 0.5) * 10));
+      p.y = heightAt(p.x, p.z);
+      fx.telegraph(p, 16, 0.95 + i * 0.17, 0xffaa28);
+      later(() => {
+        if (!playing) return;
+        proj.explode(p.clone().setY(p.y + 1.5), 340, 26, 'enemy', 2.0);
+        fx.ring(p, 44, 0.55, 0xffaa38);
+        audio.play('explosion', { pos: p, volume: 1.3, rate: 0.65 + Math.random() * 0.2, range: 320 });
+      }, 950 + i * 170);
+    }
   };
   player.onDamaged = (a, rel) => hud.damage(a, rel);
   player.onShieldBlock = () => {
@@ -624,6 +652,8 @@ async function boot() {
     fx.ambient(dt, player.pos);
     const nowSec = performance.now() / 1000;
     atmosphereMood.update(rawDt, playing ? mission.stage : 0, !!(mission.boss?.alive && mission.boss.phase === 2));
+    distantWar.update(rawDt, nowSec, playing ? mission.stage : 0, atmosphereMood.flash);
+    biomeWeather.update(rawDt, player.pos, playing ? mission.stage : 0);
     dropship.update(dt);
     terrain.update(nowSec);
     scatter.update(nowSec);
@@ -637,14 +667,16 @@ async function boot() {
       const blips: RadarBlip[] = [];
       for (const e of mission.enemies) {
         if (!e.alive || !e.countsAsHostile) continue;
-        const kind: RadarBlip['kind'] = e instanceof AegisDrone ? 'overdrive'
-          : e instanceof Drone ? 'drone'
-            : (e instanceof HoverTank || e instanceof MortarTank) ? 'tank'
-              : e instanceof RelayBeacon ? 'relay'
-                : e instanceof LaserTurret ? 'turret'
-                  : (e instanceof WalkerMech && e.tier !== 'scout') ? 'boss' : 'scout';
+        const kind: RadarBlip['kind'] = e instanceof AssaultGunship ? 'gunship'
+          : e instanceof AegisDrone ? 'overdrive'
+            : e instanceof Drone ? 'drone'
+              : (e instanceof HoverTank || e instanceof MortarTank) ? 'tank'
+                : e instanceof RelayBeacon ? 'relay'
+                  : e instanceof LaserTurret ? 'turret'
+                    : (e instanceof WalkerMech && e.tier !== 'scout') ? 'boss' : 'scout';
         blips.push({ x: e.pos.x, z: e.pos.z, kind });
       }
+      if (mission.wingman?.alive) blips.push({ x: mission.wingman.pos.x, z: mission.wingman.pos.z, kind: 'ally' });
       for (const r of mission.repairs) blips.push({ x: r.pos.x, z: r.pos.z, kind: r.kind === 'blackbox' ? 'overdrive' : r.kind });
       let lock: LockInfo | null = null;
       if (player.lockTarget && player.lockTarget.alive) {
@@ -665,7 +697,7 @@ async function boot() {
         armor: player.armor / player.maxArmor, heat: player.heat, fuel: player.fuel / player.maxFuel,
         missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd),
         dashCd: Math.max(0, player.dashCd), ventCd: Math.max(0, player.ventCd),
-        shieldCd: Math.max(0, player.shieldCd), shieldActive: player.shieldT > 0,
+        shieldCd: Math.max(0, player.shieldCd), shieldActive: player.shieldT > 0, strikeCharge: player.strikeCharge,
         shutdown: player.shutdown > 0, overcharged: player.overcharged,
         score: g.stats.score, combo: g.stats.combo,
         yaw: player.rig.yaw, legYaw: player.legYaw, camera: renderer.camera, playerPos: player.pos, lock, blips, onTarget: player.aimAssist,

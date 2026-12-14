@@ -25,7 +25,7 @@ interface DmgPending {
   t: number;
 }
 
-export interface RadarBlip { x: number; z: number; kind: 'drone' | 'tank' | 'scout' | 'boss' | 'repair' | 'overdrive' | 'relay' | 'turret' }
+export interface RadarBlip { x: number; z: number; kind: 'drone' | 'tank' | 'scout' | 'boss' | 'repair' | 'overdrive' | 'relay' | 'turret' | 'gunship' | 'ally' }
 export interface LockInfo { pos: THREE.Vector3; done: boolean; name: string; hpFrac: number; dist: number; progress: number }
 
 export class Hud {
@@ -200,7 +200,7 @@ export class Hud {
   getWaypoint() { return this.waypoint; }
 
   update(dt: number, s: {
-    armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd: number; ventCd: number; shieldCd?: number; shieldActive?: boolean;
+    armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd: number; ventCd: number; shieldCd?: number; shieldActive?: boolean; strikeCharge?: number;
     shutdown: boolean; overcharged: boolean; score: number; combo: number;
     yaw: number; legYaw: number; camera: THREE.Camera; lock: LockInfo | null; playerPos: THREE.Vector3; blips: RadarBlip[]; onTarget?: boolean;
   }) {
@@ -222,6 +222,13 @@ export class Hud {
     if (shEl) {
       shEl.classList.toggle('cooldown', !s.shieldActive && (s.shieldCd ?? 0) > 0);
       $('shield-cd').textContent = s.shieldActive ? 'ACTIVE' : (s.shieldCd ?? 0) > 0 ? (s.shieldCd ?? 0).toFixed(1) : 'READY';
+    }
+    const stEl = $('w-strike');
+    if (stEl) {
+      const ch = Math.floor(s.strikeCharge ?? 0);
+      stEl.classList.toggle('cooldown', ch < 100);
+      stEl.classList.toggle('ready', ch >= 100);
+      $('strike-cd').textContent = ch >= 100 ? 'READY' : `${ch}%`;
     }
     $('w-cannon').classList.toggle('cooldown', s.shutdown);
 
@@ -344,6 +351,15 @@ export class Hud {
         // Armored orange rectangle
         ctx.fillStyle = '#ff7d30';
         ctx.fillRect(bx - 4.5, by - 2.6, 9, 5.2);
+      } else if (b.kind === 'ally') {
+        // Friendly Allied Wingman (Wolf-2 Kestrel) — crisp bright cyan chevron
+        ctx.fillStyle = '#4ee8ff';
+        ctx.beginPath(); ctx.moveTo(bx, by - 5.5); ctx.lineTo(bx + 4.5, by + 4); ctx.lineTo(bx, by + 1.8); ctx.lineTo(bx - 4.5, by + 4); ctx.closePath(); ctx.fill();
+      } else if (b.kind === 'gunship') {
+        // Heavy VTOL Assault Gunship — bold crimson-amber winged triangle
+        ctx.fillStyle = '#ff5a22';
+        ctx.beginPath(); ctx.moveTo(bx, by - 5.5); ctx.lineTo(bx + 6, by + 2.5); ctx.lineTo(bx - 6, by + 2.5); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#ffd55a'; ctx.lineWidth = 1.2; ctx.stroke();
       } else if (b.kind === 'turret') {
         // Hollow tactical diamond
         ctx.strokeStyle = '#ff9944'; ctx.lineWidth = 1.6;

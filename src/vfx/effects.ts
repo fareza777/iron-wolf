@@ -52,8 +52,8 @@ export class Effects {
     this.debrisMesh.castShadow = false; this.debrisMesh.count = 0; this.debrisMesh.frustumCulled = false;
     this.group.add(this.debrisMesh);
 
-    const decalMat = new THREE.MeshBasicMaterial({ map: this.tex.scorch, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, color: 0x111111 });
-    for (let i = 0; i < 48; i++) {
+    const decalMat = new THREE.MeshBasicMaterial({ map: this.tex.scorch, transparent: true, opacity: 0.88, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, color: 0x0d0c0b });
+    for (let i = 0; i < 96; i++) {
       const d = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), decalMat);
       d.visible = false; d.renderOrder = 1; this.group.add(d); this.decals.push(d);
     }
@@ -171,6 +171,13 @@ export class Effects {
         color: 0xfff4b0, colorEnd: 0xffaa20, alpha: 2.5, alphaEnd: 0, gravity: 18, stretch: 0.075, drag: 0.7,
       });
     }
+  }
+
+  /** Kinetic impact blast for Orbital Drop-Pods & Hero Jump-Jet Ground Slams: shockwave ring, dust wall & permanent blast scorch. */
+  dropPodImpact(pos: THREE.Vector3, radius = 34, color = 0xff9244) {
+    this.explosion(pos, 1.35, { debris: 10, ground: true });
+    this.ring(pos, radius, 0.6, color);
+    this.decal(pos, Math.min(18, radius * 0.42));
   }
 
   /** Blue-white electrical short-circuit arc burst emitted from sheared-off armor joints & exposed endoskeletons. */

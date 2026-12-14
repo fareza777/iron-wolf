@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SUN_DIR, WORLD } from '../config';
+import type { Assets } from '../core/assets';
 
 const v = (c: THREE.Vector3) => `vec3(${c.x.toFixed(4)}, ${c.y.toFixed(4)}, ${c.z.toFixed(4)})`;
 
@@ -205,6 +206,7 @@ export function createAtmosphereMood(
   let curStorm = 0;
 
   return {
+    get flash() { return stormFlash; },
     update(dt: number, stage: number, bossEnraged: boolean) {
       const idx = stage <= 1 ? 0 : stage <= 3 ? 1 : stage === 4 ? 2 : Math.min(7, stage - 2);
       const target = presets[idx];
@@ -346,6 +348,229 @@ export function createDropship(scene: THREE.Scene) {
       root.rotation.z = Math.sin(u * Math.PI * 2) * 0.12;
       onTick?.(root.position, u);
       if (u >= 1) { active = false; root.visible = false; onTick = undefined; }
+    },
+  };
+}
+
+/**
+ * Distant planetary-war backdrop (< 0.25 ms GPU):
+ *  - Colossal Dominion Sky-Carrier looming high above the northern storm horizon (advances closer in Ch 4–5)
+ *  - Horizon anti-aircraft flak tracers & tiny high-altitude air-bursts along the outer valley rim
+ *  - Real 3D jagged branching lightning bolts descending from storm clouds during storm sectors / Boss Phase 2
+ */
+export function createDistantWar(scene: THREE.Scene, assets: Assets) {
+  const group = new THREE.Group();
+
+  // 1. Colossal Dominion Orbital Sky-Carrier (wrapped in Group to preserve meshopt transform!)
+  const carrierWrap = new THREE.Group();
+  const src = assets.get('massive_kit')?.scene.getObjectByName('sky_carrier');
+  if (src) {
+    const clone = src.clone(true);
+    clone.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mat = (m.material as THREE.MeshStandardMaterial).clone();
+      mat.fog = true;
+      if (/glow/.test(mat.name)) {
+        mat.emissiveIntensity = 1.65;
+        mat.fog = false;
+      } else {
+        mat.envMapIntensity = 0.6;
+        mat.color.multiplyScalar(0.72);
+      }
+      m.material = mat;
+      m.castShadow = false; m.receiveShadow = false;
+      m.frustumCulled = false;
+    });
+    carrierWrap.add(clone);
+  }
+  carrierWrap.scale.setScalar(2.1);
+  carrierWrap.position.set(220, 340, -1080);
+  carrierWrap.rotation.set(0.03, -0.52, 0.02);
+  group.add(carrierWrap);
+
+  // 2. Pooled Horizon AA Flak Tracers (20 concurrent rising tracer streaks along the outer mountains)
+  const MAX_TRACERS = 20;
+  interface Tracer { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; active: boolean }
+  const tracers: Tracer[] = Array.from({ length: MAX_TRACERS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 1, active: false }));
+  const tPos = new Float32Array(MAX_TRACERS * 6);
+  const tGeo = new THREE.BufferGeometry();
+  tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+  const tMat = new THREE.LineBasicMaterial({ color: 0xffa854, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const tLines = new THREE.LineSegments(tGeo, tMat);
+  tLines.frustumCulled = false;
+  group.add(tLines);
+
+  // 3. Branching 3D Horizon Lightning Bolt (shown for 0.16s whenever storm lightning flashes!)
+  const BOLT_SEGS = 22;
+  const bPos = new Float32Array(BOLT_SEGS * 6);
+  const bGeo = new THREE.BufferGeometry();
+  bGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+  const bMat = new THREE.LineBasicMaterial({ color: 0xcbe8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const bolt = new THREE.LineSegments(bGeo, bMat);
+  bolt.frustumCulled = false;
+  group.add(bolt);
+
+  let tracerCd = 0.5;
+  let boltT = 0;
+  let prevFlash = 0;
+
+  const rebuildBolt = () => {
+    const a = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7; // northern/citadel horizon
+    const r = 460 + Math.random() * 140;
+    let x = Math.cos(a) * r, y = 270, z = Math.sin(a) * r;
+    let idx = 0;
+    const put = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+      if (idx + 6 > bPos.length) return;
+      bPos[idx++] = x0; bPos[idx++] = y0; bPos[idx++] = z0;
+      bPos[idx++] = x1; bPos[idx++] = y1; bPos[idx++] = z1;
+    };
+    const mainSteps = 14;
+    for (let i = 0; i < mainSteps; i++) {
+      const nx = x + (Math.random() - 0.5) * 32;
+      const ny = y - (245 / mainSteps);
+      const nz = z + (Math.random() - 0.5) * 32;
+      put(x, y, z, nx, ny, nz);
+      // 2 secondary forks off the main trunk
+      if (i === 4 || i === 8) {
+        let bx = nx, by = ny, bz = nz;
+        const dir = i === 4 ? 1 : -1;
+        for (let k = 0; k < 3; k++) {
+          const bnx = bx + dir * (12 + Math.random() * 18);
+          const bny = by - (14 + Math.random() * 12);
+          const bnz = bz + (Math.random() - 0.5) * 20;
+          put(bx, by, bz, bnx, bny, bnz);
+          bx = bnx; by = bny; bz = bnz;
+        }
+      }
+      x = nx; y = ny; z = nz;
+    }
+    while (idx < bPos.length) bPos[idx++] = 0;
+    (bGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  };
+
+  scene.add(group);
+  return {
+    update(dt: number, nowSec: number, stage: number, flash: number) {
+      // Sky-Carrier slowly cruises HIGH & FAR beyond the northern storm ridges (never floating low over streets!)
+      const closer = stage >= 7 ? 1 : stage >= 5 ? 0.55 : 0.15;
+      carrierWrap.position.set(
+        210 + Math.sin(nowSec * 0.02) * 95,
+        THREE.MathUtils.lerp(390, 315, closer) + Math.sin(nowSec * 0.16) * 4.0,
+        THREE.MathUtils.lerp(-1280, -960, closer),
+      );
+      carrierWrap.rotation.y = -0.48 + Math.cos(nowSec * 0.02) * 0.10;
+
+      // Trigger real branching lightning bolt on rising edge of storm flash
+      if (flash > 0.55 && prevFlash <= 0.55) {
+        rebuildBolt();
+        boltT = 0.22;
+      }
+      prevFlash = flash;
+      if (boltT > 0) {
+        boltT = Math.max(0, boltT - dt);
+        bMat.opacity = Math.min(1, boltT / 0.12) * (0.7 + 0.3 * Math.sin(nowSec * 90));
+      } else {
+        bMat.opacity = 0;
+      }
+
+      // Spawn distant AA flak tracer streaks firing from perimeter hills up toward the sky
+      tracerCd -= dt;
+      if (tracerCd <= 0) {
+        tracerCd = stage >= 7 ? 0.28 + Math.random() * 0.45 : 0.55 + Math.random() * 0.9;
+        const slot = tracers.find((tr) => !tr.active);
+        if (slot) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = 420 + Math.random() * 140;
+          slot.x = Math.cos(ang) * dist;
+          slot.y = 32 + Math.random() * 25;
+          slot.z = Math.sin(ang) * dist;
+          slot.vx = -Math.cos(ang) * (25 + Math.random() * 40) + (Math.random() - 0.5) * 50;
+          slot.vy = 115 + Math.random() * 75;
+          slot.vz = -Math.sin(ang) * (25 + Math.random() * 40) + (Math.random() - 0.5) * 50;
+          slot.t = 0; slot.life = 1.1 + Math.random() * 0.9; slot.active = true;
+        }
+      }
+
+      for (let i = 0; i < MAX_TRACERS; i++) {
+        const tr = tracers[i];
+        const o = i * 6;
+        if (!tr.active) {
+          tPos[o] = tPos[o + 1] = tPos[o + 2] = tPos[o + 3] = tPos[o + 4] = tPos[o + 5] = 0;
+          continue;
+        }
+        tr.t += dt;
+        tr.x += tr.vx * dt; tr.y += tr.vy * dt; tr.z += tr.vz * dt;
+        const tail = 0.14;
+        tPos[o] = tr.x; tPos[o + 1] = tr.y; tPos[o + 2] = tr.z;
+        tPos[o + 3] = tr.x - tr.vx * tail; tPos[o + 4] = tr.y - tr.vy * tail; tPos[o + 5] = tr.z - tr.vz * tail;
+        if (tr.t >= tr.life) tr.active = false;
+      }
+      (tGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    },
+  };
+}
+
+/**
+ * Biome-adaptive environmental weather particles around the player (< 0.15 ms GPU):
+ *  - West Aquifer Basin: slanted cool rain streaks
+ *  - Shattered Viaduct: horizontal terracotta desert sandstorm streaks
+ *  - Fuel Depot / Reactor Yard / Citadel: swirling volcanic ash & glowing storm embers
+ */
+export function createBiomeWeather(scene: THREE.Scene) {
+  const COUNT = 240;
+  const pos = new Float32Array(COUNT * 6);
+  const p = Array.from({ length: COUNT }, () => ({
+    x: (Math.random() - 0.5) * 110,
+    y: Math.random() * 44,
+    z: (Math.random() - 0.5) * 110,
+    spd: 0.75 + Math.random() * 0.65,
+  }));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.LineBasicMaterial({ color: 0xaad4f0, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+  const mesh = new THREE.LineSegments(geo, mat);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+
+  const targetCol = new THREE.Color();
+  return {
+    update(dt: number, center: THREE.Vector3, stage: number) {
+      // Detect active biome from both player proximity and stage
+      const inAquifer = stage === 5 || Math.hypot(center.x + 175, center.z + 175) < 125;
+      const inCanyon = !inAquifer && (stage === 6 || Math.hypot(center.x + 230, center.z + 20) < 120);
+      const inStormAsh = !inAquifer && !inCanyon && (stage >= 7 || stage === 4 || Math.hypot(center.x - 230, center.z + 220) < 155);
+
+      let vx = 4, vy = -12, vz = 3, len = 0.08, op = 0.0;
+      if (inAquifer) {
+        vx = -7; vy = -44; vz = 5; len = 0.055; op = 0.44;
+        targetCol.setHex(0xa8d6f5);
+      } else if (inCanyon) {
+        vx = 32; vy = -4.5; vz = 12; len = 0.065; op = 0.32;
+        targetCol.setHex(0xdfa262);
+      } else if (inStormAsh) {
+        vx = 9; vy = -6.5; vz = -7; len = 0.045; op = 0.46;
+        targetCol.setHex(0xff8e42);
+      }
+      mat.opacity += (op - mat.opacity) * Math.min(1, dt * 2.5);
+      mat.color.lerp(targetCol, Math.min(1, dt * 3));
+      mesh.visible = mat.opacity > 0.02;
+      if (!mesh.visible) return;
+
+      const wrapR = 55;
+      for (let i = 0; i < COUNT; i++) {
+        const pt = p[i];
+        const s = pt.spd;
+        pt.x += vx * s * dt; pt.y += vy * s * dt; pt.z += vz * s * dt;
+        if (pt.x > wrapR) pt.x -= wrapR * 2; else if (pt.x < -wrapR) pt.x += wrapR * 2;
+        if (pt.z > wrapR) pt.z -= wrapR * 2; else if (pt.z < -wrapR) pt.z += wrapR * 2;
+        if (pt.y < 0) pt.y += 44; else if (pt.y > 44) pt.y -= 44;
+        const wx = center.x + pt.x, wy = center.y + pt.y, wz = center.z + pt.z;
+        const o = i * 6;
+        pos[o] = wx; pos[o + 1] = wy; pos[o + 2] = wz;
+        pos[o + 3] = wx - vx * s * len; pos[o + 4] = wy - vy * s * len; pos[o + 5] = wz - vz * s * len;
+      }
+      (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     },
   };
 }

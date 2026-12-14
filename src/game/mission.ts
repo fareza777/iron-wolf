@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Game, GameMode } from './context';
 import type { Player } from './player';
 import type { Projectiles } from './projectiles';
-import { AegisDrone, Drone, Enemy, ExplosiveBarrel, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './enemies';
+import { AegisDrone, AlliedWingman, AmmoCache, AssaultGunship, Drone, DropPodSystem, Enemy, ExplosiveBarrel, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './enemies';
 import { pickUpgradeChoices, type FieldUpgrade } from './upgrades';
 import { heightAt } from '../world/terrain';
 
@@ -30,6 +30,9 @@ export class Mission {
   enemies: Enemy[] = [];
   repairs: PickupDrop[] = [];
   boss: WalkerMech | null = null;
+  wingman: AlliedWingman | null = null;
+  readonly dropPods: DropPodSystem;
+  private pendingDrops = 0;
   stage = 0;
   mode: GameMode = 'campaign';
   private waiters: Waiter[] = [];
@@ -49,6 +52,7 @@ export class Mission {
   collectedBoxes: number[] = [];
 
   constructor(private g: Game, private player: Player, private proj: Projectiles) {
+    this.dropPods = new DropPodSystem(g);
     player.onDeath = () => this.fail();
     addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Escape') this.skipRequested = true; });
   }
@@ -96,6 +100,8 @@ export class Mission {
     for (let i = this.waiters.length - 1; i >= 0; i--) { const w = this.waiters[i]; w.t -= dt; if (w.t <= 0) { this.waiters.splice(i, 1); w.resolve(); } }
     for (let i = this.conds.length - 1; i >= 0; i--) { const c = this.conds[i]; if (c.fn()) { this.conds.splice(i, 1); c.resolve(); } }
     for (const e of this.enemies) e.update(dt);
+    this.dropPods.update(dt);
+    this.wingman?.update(dt, this.enemies);
 
     // Update battlefield pickups (Repair Cores & Overdrive Cells)
     const t = performance.now() * 0.003;
@@ -179,12 +185,45 @@ export class Mission {
     return this.spawn(new RelayBeacon(this.g, this.proj, this.player, V(x, 0, z), label, hpScale, explosive), 'repair');
   }
   private barrel(x: number, z: number) { return this.spawn(new ExplosiveBarrel(this.g, this.proj, this.player, V(x, 0, z))); }
+  private ammo(x: number, z: number) { return this.spawn(new AmmoCache(this.g, this.proj, this.player, V(x, 0, z))); }
+  private gunship(x: number, z: number, drop: 'repair' | 'overdrive' = 'overdrive', hpScale = 1, bonusScrap = 0) {
+    const gs = this.spawn(new AssaultGunship(this.g, this.proj, this.player, V(x, heightAt(x, z) + 28, z), hpScale), drop);
+    if (bonusScrap > 0) {
+      const prev = gs.onDeath;
+      gs.onDeath = (e) => {
+        prev?.(e);
+        this.onSectorClear?.(bonusScrap);
+        this.g.hud.warn(`HIGH-VALUE GUNSHIP DOWN · +${bonusScrap} SCRAP!`, 2.2);
+      };
+    }
+    return gs;
+  }
+  private dropIn(x: number, z: number, spawnFn: () => void) {
+    this.pendingDrops++;
+    this.dropPods.drop(V(x, 0, z), () => {
+      this.pendingDrops = Math.max(0, this.pendingDrops - 1);
+      spawnFn();
+    });
+  }
+  private deployWingman(x: number, z: number) {
+    if (this.wingman) return;
+    this.dropPods.drop(V(x, 0, z), () => {
+      if (this.wingman) return;
+      this.wingman = new AlliedWingman(this.g, this.proj, this.player, V(x, 0, z));
+      this.g.hud.warn('ALLY DEPLOYED: WOLF-2 KESTREL', 2.2);
+      this.g.hud.radio('HASK', 'Wolf-2 Kestrel has dropped on your flank, Mara! Push together!', 3.8);
+    });
+  }
 
-  private aliveCount() { return this.enemies.filter((e) => e.alive && e.countsAsHostile).length; }
+  private aliveCount() { return this.pendingDrops + this.enemies.filter((e) => e.alive && e.countsAsHostile).length; }
 
   private clearEnemies() {
     for (const e of this.enemies) e.dispose();
     for (const r of this.repairs) this.g.scene.remove(r.mesh);
+    this.dropPods.clear();
+    this.pendingDrops = 0;
+    this.wingman?.dispose();
+    this.wingman = null;
     this.enemies = []; this.repairs = []; this.boss = null;
     this.trackFilter = null; this.lastTrackedCount = -1;
     this.g.targets = this.g.targets.filter((t) => t === this.player);
@@ -255,6 +294,7 @@ export class Mission {
       hud.radio('MARA', 'I see Wolf-4. Rest easy, Davin. I have the highway.', 3.2, 'v_mara_s1');
       // Wide-open, clearly visible spawns (zero overlap with cover/containers!)
       this.barrel(-3, 152); this.barrel(6, 128); this.barrel(-8, 118);
+      this.ammo(10, 148); this.ammo(-11, 134);
       this.drone(-16, 174, 0.9); this.drone(16, 168, 0.9); this.drone(0, 154, 0.9);
       this.turret(-7, 148, 0.9);
       await this.until(() => this.aliveCount() <= 1); this.guard(id);
@@ -283,8 +323,10 @@ export class Mission {
       const r2 = this.relay(134, 70);
       const r3 = this.relay(108, 32);
       this.barrel(94, 88); this.barrel(128, 68); this.barrel(104, 38);
+      this.ammo(116, 76); this.ammo(92, 52);
       this.turret(82, 74); this.turret(124, 48);
       this.drone(108, 82); this.drone(120, 50);
+      this.gunship(118, 64, 'repair', 0.9, 300);
       this.tank(106, 62, 'overdrive');
       // Stationary objective guide icon points directly to the nearest remaining Relay Beacon!
       this.setCombatTracking('Destroy 3 Dominion Relays', (e) => e instanceof RelayBeacon, true);
@@ -316,8 +358,10 @@ export class Mission {
       hud.warn('SCOUT MECH AMBUSH', 1.8);
       g.audio.play('ui_beep', { volume: 0.6, rate: 0.7 });
       this.barrel(-10, -18); this.barrel(18, -22); this.barrel(6, -54);
-      this.scout(-24, -26, 'repair'); this.scout(30, -20, 'repair');
-      this.drone(0, -40); this.drone(24, -34);
+      this.ammo(-4, -36); this.ammo(22, -46);
+      this.dropIn(-24, -26, () => this.scout(-24, -26, 'repair'));
+      this.dropIn(30, -20, () => this.scout(30, -20, 'repair'));
+      this.drone(0, -40); this.gunship(22, -38, 'overdrive', 1.0);
       this.setCombatTracking('Eliminate Jackal ambush', (e) => e.countsAsHostile);
       await this.until(() => this.aliveCount() <= 1); this.guard(id);
 
@@ -380,9 +424,11 @@ export class Mission {
       hud.radio('MARA', 'Copy, Command. Get clear. I will finish this.', 3.0, 'v_s4_mara');
       await this.until(() => p.pos.distanceTo(V(18, p.pos.y, -115)) < 80); this.guard(id);
       this.barrel(6, -124); this.barrel(26, -134); this.barrel(14, -148);
+      this.ammo(22, -120);
       this.turret(-2, -132); this.turret(34, -130);
       this.mortar(16, -148, 'repair');
-      this.scout(-12, -146, 'overdrive');
+      this.dropIn(-12, -146, () => this.scout(-12, -146, 'overdrive'));
+      this.gunship(14, -136, 'overdrive', 1.05);
       this.drone(0, -128); this.drone(28, -136);
       this.setCombatTracking('Break Dominion defense line', (e) => e.countsAsHostile);
       await this.until(() => this.aliveCount() === 0); this.guard(id);
@@ -443,8 +489,11 @@ export class Mission {
       const p2 = this.relay(-204, -184, 'PRESSURE PUMP', 1.15);
       const p3 = this.relay(-176, -206, 'PRESSURE PUMP', 1.15);
       this.barrel(-160, -170); this.barrel(-198, -178); this.barrel(-178, -196);
+      this.ammo(-168, -186); this.ammo(-190, -168);
+      this.deployWingman(-158, -152);
       this.tank(-172, -178, 'repair', 1.15);
       this.aegis(-178, -184, 1.1);
+      this.gunship(-182, -172, 'overdrive', 1.1);
       this.turret(-144, -184, 1.15); this.turret(-202, -160, 1.15);
       this.drone(-164, -160, 1.15); this.drone(-190, -192, 1.15);
       this.setCombatTracking('Destroy 3 Pressure Pumps', (e) => e instanceof RelayBeacon, true);
@@ -472,8 +521,12 @@ export class Mission {
       hud.titleCard('LOCATION 7 / 10', 'SHATTERED VIADUCT');
       hud.warn('JACKAL HUNTER PACK AMBUSH', 2.0);
       this.barrel(-224, -32); this.barrel(-238, -8); this.barrel(-218, 12);
-      this.scout(-212, -34, 'repair', 1.2); this.scout(-248, -14, 'overdrive', 1.2); this.scout(-226, 18, 'repair', 1.2);
+      this.ammo(-232, -18);
+      this.dropIn(-212, -34, () => this.scout(-212, -34, 'repair', 1.2));
+      this.dropIn(-248, -14, () => this.scout(-248, -14, 'overdrive', 1.2));
+      this.scout(-226, 18, 'repair', 1.2);
       this.mortar(-234, -44, 'repair', 1.2);
+      this.gunship(-228, -22, 'repair', 1.15, 300);
       this.turret(-212, 8, 1.2); this.turret(-246, 14, 1.2);
       this.drone(-220, -18, 1.2); this.drone(-240, -26, 1.2);
       this.setCombatTracking('Eliminate Viaduct Hunter Pack', (e) => e.countsAsHostile);
@@ -506,10 +559,12 @@ export class Mission {
       hud.warn('DETONATE ALL 4 EXPLOSIVE FUEL SILOS', 2.2);
       await this.until(() => [s1, s2, s3, s4].filter((x) => x.alive).length <= 1); this.guard(id);
 
-      // Ironclad Enforcer + Aegis Shield Drone drops in to defend the last silo!
-      hud.warn('IRONCLAD ENFORCER + AEGIS DRONE DEPLOYED!', 2.2);
-      const enf = this.ironclad(-165, 170, 1.15);
-      this.boss = enf;
+      // Ironclad Enforcer + Aegis Shield Drone drops from orbit to defend the last silo!
+      hud.warn('ORBITAL DROP: IRONCLAD ENFORCER + AEGIS DRONE!', 2.2);
+      this.dropIn(-165, 170, () => {
+        const enf = this.ironclad(-165, 170, 1.15);
+        this.boss = enf;
+      });
       this.aegis(-158, 166, 1.15);
       await this.until(() => !s1.alive && !s2.alive && !s3.alive && !s4.alive); this.guard(id);
       for (const e of this.enemies) if (e.alive && e instanceof LaserTurret) e.damage(9999, e.pos);
@@ -537,9 +592,12 @@ export class Mission {
       const a2 = this.relay(230, -144, 'AA SHIELD NODE', 1.25);
       const a3 = this.relay(208, -172, 'AA SHIELD NODE', 1.25);
       this.barrel(194, -142); this.barrel(220, -152); this.barrel(206, -162);
+      this.ammo(198, -156); this.ammo(216, -138);
+      this.deployWingman(192, -124);
       this.mortar(204, -150, 'repair', 1.25);
       this.scout(186, -158, 'overdrive', 1.25);
       this.aegis(212, -152, 1.2);
+      this.gunship(206, -146, 'overdrive', 1.2);
       this.turret(228, -128, 1.25); this.turret(192, -168, 1.25);
       this.drone(208, -132, 1.25); this.drone(218, -164, 1.25);
       this.setCombatTracking('Destroy 3 AA Shield Nodes', (e) => e instanceof RelayBeacon, true);
@@ -572,12 +630,14 @@ export class Mission {
     this.setCombatTracking('Destroy SIEGEBREAKER', null);
     hud.setWaypoint(null);
     this.barrel(218, -278); this.barrel(272, -278); this.barrel(230, -252); this.barrel(260, -296);
+    this.ammo(214, -260); this.ammo(276, -260);
+    this.deployWingman(228, -248);
     this.aegis(230, -294, 1.2);
     this.boss!.onPhase2 = () => {
       hud.radio('KORR', 'Full reactor output! Tear Wolf-1 apart!', 3.8, 'v_s10_p2');
       hud.warn('SIEGEBREAKER OVERDRIVE — SHIELD [F] OR JUMP JETS!', 2.6);
-      this.aegis(222, -274, 1.25); this.drone(275, -268, 1.3);
-      this.scout(245, -242, 'repair', 1.15);
+      this.aegis(222, -274, 1.25); this.gunship(275, -268, 'overdrive', 1.2);
+      this.dropIn(245, -242, () => this.scout(245, -242, 'repair', 1.15));
       this.spawnPickup(V(245, 0, -244), 'overdrive');
       this.spawnPickup(V(212, 0, -282), 'repair');
       this.spawnPickup(V(278, 0, -282), 'repair');
@@ -607,10 +667,12 @@ export class Mission {
       hud.titleCard('IRON TIDE · SURVIVAL', `WAVE ${wave}`);
       g.audio.play('ui_beep', { volume: 0.7, rate: 0.9 });
 
-      // Refresh 4 explosive barrels around the arena each wave (keep spawn clear)
+      // Refresh explosive fuel racks & volatile ammo caches each wave
       for (const [bx, bz] of [[-10, -210], [54, -210], [4, -190], [22, -248]]) {
         this.barrel(bx + rnd(-4, 4), bz + rnd(-4, 4));
       }
+      this.ammo(44, -194); this.ammo(0, -234);
+      if (wave >= 3 && !this.wingman) this.deployWingman(38, -174);
 
       const ringSpawn = (rMin = 56, rMax = 88) => {
         const a = Math.random() * Math.PI * 2;
@@ -626,9 +688,10 @@ export class Mission {
 
       for (let i = 0; i < nDrones; i++) { const [x, z] = ringSpawn(48, 84); this.drone(x, z, hpScale); }
       for (let i = 0; i < nTanks; i++) { const [x, z] = ringSpawn(58, 86); if (wave >= 3 && i === 0) this.mortar(x, z, 'overdrive', hpScale); else this.tank(x, z, i === 0 ? 'overdrive' : 'repair', hpScale); }
-      for (let i = 0; i < nScouts; i++) { const [x, z] = ringSpawn(62, 90); this.scout(x, z, 'repair', hpScale); }
+      for (let i = 0; i < nScouts; i++) { const [x, z] = ringSpawn(62, 90); this.dropIn(x, z, () => this.scout(x, z, 'repair', hpScale)); }
       for (let i = 0; i < nTurrets; i++) { const [x, z] = ringSpawn(42, 66); this.turret(x, z, hpScale); }
       if (wave >= 2) { const [ax, az] = ringSpawn(46, 70); this.aegis(ax, az, hpScale); }
+      if (wave >= 2) { const [gx, gz] = ringSpawn(58, 86); this.gunship(gx, gz, 'overdrive', hpScale); }
 
       if (wave % 5 === 0) {
         const [bx, bz] = ringSpawn(64, 78);
