@@ -1,6 +1,48 @@
 import * as THREE from 'three';
 import { SUN_DIR, WORLD } from '../config';
-import type { Assets } from '../core/assets';
+import type { Assets, ModelName } from '../core/assets';
+import { repairTripoTexture } from './level';
+
+/** Clone, normalize, center, and apply studio PBR shading to a Tripo Studio HD v3.5 aircraft GLB. */
+function buildTripoCraft(
+  assets: Assets,
+  name: ModelName,
+  targetSpan: number,
+  yawOffset = 0,
+  opts: { fog?: boolean; tint?: number; metalness?: number; roughness?: number; env?: number; normalScale?: number } = {},
+) {
+  const holder = new THREE.Group();
+  const src = assets.get(name)?.scene;
+  if (!src) return holder;
+  const o = src.clone(true);
+  const box = new THREE.Box3().setFromObject(o);
+  const sz = box.getSize(new THREE.Vector3());
+  const c = box.getCenter(new THREE.Vector3());
+  const span = Math.max(sz.x, sz.z, 0.001);
+  const s = targetSpan / span;
+  o.scale.setScalar(s);
+  o.position.set(-c.x * s, -c.y * s, -c.z * s);
+  const ns = opts.normalScale ?? 1.65;
+  o.traverse((node) => {
+    const m = node as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    mat.fog = opts.fog ?? true;
+    mat.metalness = opts.metalness ?? 0.46;
+    mat.roughness = Math.max(mat.roughness, opts.roughness ?? 0.48);
+    mat.envMapIntensity = opts.env ?? 0.92;
+    if (opts.tint !== undefined) mat.color.multiply(new THREE.Color(opts.tint));
+    if (mat.normalMap) mat.normalScale.set(ns, ns);
+    repairTripoTexture(mat, 'mech');
+    m.material = mat;
+    m.castShadow = false;
+    m.receiveShadow = false;
+    m.frustumCulled = false;
+  });
+  holder.add(o);
+  holder.rotation.y = yawOffset;
+  return holder;
+}
 
 const v = (c: THREE.Vector3) => `vec3(${c.x.toFixed(4)}, ${c.y.toFixed(4)}, ${c.z.toFixed(4)})`;
 
@@ -290,42 +332,14 @@ export function createSearchlights(scene: THREE.Scene) {
   };
 }
 
-/** Compact orbital dropship "Long Night" for live overhead flybys (intro, upgrade pod drops, Sector 4 AA event). */
-export function createDropship(scene: THREE.Scene) {
+/** Allied 7th Lance orbital dropship "Long Night" (Tripo Studio HD v3.5) for live overhead flybys & Air-Strikes [G]. */
+export function createDropship(scene: THREE.Scene, assets: Assets) {
   const root = new THREE.Group();
   root.visible = false;
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0x3b403c, roughness: 0.58, metalness: 0.55 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1d2022, roughness: 0.65, metalness: 0.65 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xc8952e, roughness: 0.55, metalness: 0.3 });
-  const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5ce2ff).multiplyScalar(2.8), toneMapped: false });
-  const navMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff4020).multiplyScalar(2.4), toneMapped: false });
-
-  // Angular stealth VTOL fuselage (~11 primitives, crisp silhouette from the ground)
-  const body = new THREE.Mesh(new THREE.BoxGeometry(10, 4.2, 26), hullMat);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(4.8, 10, 4).rotateX(Math.PI / 2).rotateZ(Math.PI / 4), hullMat);
-  nose.position.set(0, -0.4, 17.5);
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.2, 8), darkMat);
-  bridge.position.set(0, 2.4, 6);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(10.3, 0.8, 16), stripeMat);
-  stripe.position.set(0, 0.5, 0);
-  root.add(body, nose, bridge, stripe);
-
-  for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(11, 1.1, 7.5), hullMat);
-    wing.position.set(s * 9.5, 0.4, -1.5);
-    wing.rotation.z = -s * 0.14;
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 10.5), darkMat);
-    pod.position.set(s * 14.2, -0.4, -2);
-    const jet = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 2.2, 8), glowMat);
-    jet.position.set(s * 14.2, -1.8, -6.5);
-    jet.rotation.x = Math.PI * 0.35;
-    const nav = new THREE.Mesh(new THREE.SphereGeometry(0.45, 6, 6), navMat);
-    nav.position.set(s * 16.0, 0.4, -1.5);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.5, 5.5), darkMat);
-    tail.position.set(s * 4.5, 2.6, -12.5);
-    tail.rotation.z = s * 0.25;
-    root.add(wing, pod, jet, nav, tail);
-  }
+  const craft = buildTripoCraft(assets, 'dropship_longnight', 34, -Math.PI / 2, {
+    fog: true, tint: 0xd8dce0, metalness: 0.48, roughness: 0.46, env: 0.96, normalScale: 1.7,
+  });
+  root.add(craft);
   scene.add(root);
 
   let active = false, t = 0, dur = 1;
@@ -333,6 +347,7 @@ export function createDropship(scene: THREE.Scene) {
   let onTick: ((pos: THREE.Vector3, frac: number) => void) | undefined;
 
   return {
+    root,
     flyby(from: THREE.Vector3, to: THREE.Vector3, duration = 7.5, tickCb?: (pos: THREE.Vector3, frac: number) => void) {
       p0.copy(from); p1.copy(to); t = 0; dur = duration; active = true; onTick = tickCb;
       root.visible = true;
@@ -354,41 +369,21 @@ export function createDropship(scene: THREE.Scene) {
 
 /**
  * Distant planetary-war backdrop (< 0.25 ms GPU):
- *  - Colossal Dominion Sky-Carrier looming high above the northern storm horizon (advances closer in Ch 4–5)
- *  - Horizon anti-aircraft flak tracers & tiny high-altitude air-bursts along the outer valley rim
+ *  - Colossal Dominion Sky-Carrier (Tripo Studio HD v3.5) looming high above the northern storm horizon
  *  - Real 3D jagged branching lightning bolts descending from storm clouds during storm sectors / Boss Phase 2
  */
 export function createDistantWar(scene: THREE.Scene, assets: Assets) {
   const group = new THREE.Group();
 
-  // 1. Colossal Dominion Orbital Sky-Carrier (wrapped in Group to preserve meshopt transform!)
+  // 1. Colossal Dominion Orbital Sky-Carrier (Tripo Studio HD v3.5 warship)
   const carrierWrap = new THREE.Group();
-  const src = assets.get('massive_kit')?.scene.getObjectByName('sky_carrier');
-  if (src) {
-    const clone = src.clone(true);
-    clone.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
-      const mat = (m.material as THREE.MeshStandardMaterial).clone();
-      mat.fog = true;
-      if (/glow/.test(mat.name)) {
-        mat.emissiveIntensity = 1.65;
-        mat.fog = false;
-      } else {
-        mat.envMapIntensity = 0.6;
-        mat.color.multiplyScalar(0.72);
-      }
-      m.material = mat;
-      m.castShadow = false; m.receiveShadow = false;
-      m.frustumCulled = false;
-    });
-    carrierWrap.add(clone);
-  }
-  carrierWrap.scale.setScalar(2.1);
-  carrierWrap.position.set(220, 340, -1080);
+  const carrierCraft = buildTripoCraft(assets, 'sky_carrier', 420, 0, {
+    fog: true, tint: 0xc8ccd4, metalness: 0.44, roughness: 0.54, env: 0.78, normalScale: 1.5,
+  });
+  carrierWrap.add(carrierCraft);
+  carrierWrap.position.set(180, 290, -960);
   carrierWrap.rotation.set(0.03, -0.52, 0.02);
-  // Hide temporary blocky Sky-Carrier until replaced with the approved Tripo Studio 3D warship!
-  carrierWrap.visible = false;
+  carrierWrap.visible = true;
   group.add(carrierWrap);
 
   // 2. Branching 3D Horizon Lightning Bolt (shown for 0.16s whenever storm lightning flashes!)
@@ -440,6 +435,7 @@ export function createDistantWar(scene: THREE.Scene, assets: Assets) {
 
   scene.add(group);
   return {
+    carrier: carrierWrap,
     update(dt: number, nowSec: number, stage: number, flash: number) {
       // Sky-Carrier slowly cruises HIGH & FAR beyond the northern storm ridges (never floating low over streets!)
       const closer = stage >= 7 ? 1 : stage >= 5 ? 0.55 : 0.15;

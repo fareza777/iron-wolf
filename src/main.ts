@@ -95,7 +95,7 @@ async function boot() {
   scene.add(sky);
   const lights = createLights(scene);
   const atmosphereMood = createAtmosphereMood(scene, sky, lights);
-  const dropship = createDropship(scene);
+  const dropship = createDropship(scene, assets);
   const distantWar = createDistantWar(scene, assets);
   const biomeWeather = createBiomeWeather(scene);
   renderer.bindSun(lights.sun);
@@ -618,7 +618,7 @@ async function boot() {
     if (e.code === 'KeyP' && playing && !upgradeOpen) setEl.classList.contains('hidden') ? openSettings() : closeSettings();
   });
 
-  if (input.qa) (window as unknown as Record<string, unknown>).__qa = { g, player, mission, startGame, fx, THREE, heightAt };
+  if (input.qa) (window as unknown as Record<string, unknown>).__qa = { g, player, mission, proj, startGame, fx, THREE, heightAt, dropship, distantWar, AssaultGunship };
   const autopilot = dbg.has('autopilot') || dbg.has('record') ? new Autopilot(g, player, mission, () => hud.getWaypoint()) : null;
   const recording = dbg.has('record');
   const recEvents: { t: number; name: string; idx: number; vol: number; rate: number }[] = [];

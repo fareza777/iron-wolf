@@ -210,10 +210,10 @@ export class AmmoCache extends Enemy {
   }
 }
 
-/** Heavy Dominion Assault Gunship VTOL (Angelo 2.3.0 gunship_vtol): twin chin rotary autocannon + rocket pods + fiery crash! */
+/** Heavy Dominion Assault Gunship VTOL (Tripo Studio HD v3.5 gunship_vtol): twin chin rotary autocannon + rocket pods + fiery crash! */
 export class AssaultGunship extends Enemy {
   readonly label = 'ASSAULT GUNSHIP';
-  radius = 5.4;
+  radius = 5.6;
   private vel = new THREE.Vector3();
   private orbitA = Math.random() * Math.PI * 2;
   private orbitR = rnd(58, 86);
@@ -227,9 +227,11 @@ export class AssaultGunship extends Enemy {
 
   constructor(g: Game, proj: Projectiles, player: Player, at: THREE.Vector3, hpScale = 1) {
     super(g, proj, player, Math.round(330 * hpScale), 620);
-    const { root, mats } = massiveKitPart(g, 'gunship_vtol');
-    this.root = root;
-    this.mats = mats;
+    const m = staticModel(g, 'gunship_vtol', 16.0, -Math.PI / 2, { tint: 0xdad6d0, metalness: 0.46, roughness: 0.48, normalScale: 1.7, env: 0.95 });
+    // Vertically center fuselage so pitch/roll bank around its center of mass
+    m.root.children[0].position.y = -m.height * 0.5;
+    this.root = m.root;
+    this.mats = m.mats;
     this.pos.copy(at);
     this.pos.y = Math.max(this.pos.y, heightAt(at.x, at.z) + this.alt);
     this.root.position.copy(this.pos);

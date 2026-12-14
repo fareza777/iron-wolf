@@ -7,6 +7,7 @@ export const MODEL_NAMES = [
   'player_mech', 'boss_mech', 'scout_mech', 'hover_tank', 'drone', 'wrecked_car', 'container',
   'mech_wreck', 'tank_wreck', 'highway_ruin', 'jersey_barrier', 'sandbags', 'debris', 'buildings', 'cockpit',
   'world_kit', 'combat_props', 'biome_kit', 'enemy_addons', 'massive_kit',
+  'gunship_vtol', 'sky_carrier', 'dropship_longnight',
 ] as const;
 export type ModelName = (typeof MODEL_NAMES)[number];
 

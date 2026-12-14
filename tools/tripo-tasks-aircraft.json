@@ -1,0 +1,32 @@
+{
+  "gunship_vtol": {
+    "task_id": "01a2723d-70b7-7f0f-be71-dbec5e1e8d66",
+    "idempotency_key": "iw-tripo35-gunship-v1",
+    "status": "success",
+    "model_id": "01a2723e-46fc-7cc2-9409-abc135b9ef54",
+    "export_task_id": "01a27240-0100-7a82-9ddd-83a8a2b6b095",
+    "export_id": "01a27240-1522-7d5e-8677-54a9572c4d2e",
+    "downloaded_kb": 2078,
+    "file": "tools/raw/gunship_vtol.glb"
+  },
+  "sky_carrier": {
+    "task_id": "01a27240-87c0-70bf-ab45-db981583e925",
+    "idempotency_key": "iw-tripo35-carrier-v1",
+    "status": "success",
+    "model_id": "01a27241-8513-7d53-b406-b19ff2b013d1",
+    "export_task_id": "01a27241-973a-7685-8d1f-9c41f395c6dd",
+    "export_id": "01a27241-b731-7292-afa6-bdf05edc99ba",
+    "downloaded_kb": 2372,
+    "file": "tools/raw/sky_carrier.glb"
+  },
+  "dropship_longnight": {
+    "task_id": "01a27241-ca9b-7ed5-bce8-6bdb2451bad0",
+    "idempotency_key": "iw-tripo35-dropship-v1",
+    "status": "success",
+    "model_id": "01a27242-d368-7627-b7ee-9055d5f78d55",
+    "export_task_id": "01a27242-ef02-70b2-9f99-2c29d7689f4a",
+    "export_id": "01a27243-102c-7b2b-8294-f4d4040377c9",
+    "downloaded_kb": 2230,
+    "file": "tools/raw/dropship_longnight.glb"
+  }
+}

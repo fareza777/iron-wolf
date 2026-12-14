@@ -36,6 +36,10 @@ const ASSETS = {
   biome_kit: { src: 'biome_kit', tex: 512, occ: 512, q: 80 },
   enemy_addons: { src: 'enemy_addons', tex: 512, occ: 512, q: 82 },
   massive_kit: { src: 'massive_kit', tex: 512, occ: 512, q: 82 },
+  // Tripo Studio HD v3.5 aircraft models (generated from studio concept art)
+  gunship_vtol: { src: 'gunship_vtol', tex: 1024, ratio: 0.42, q: 88 },
+  sky_carrier: { src: 'sky_carrier', tex: 1024, ratio: 0.34, q: 86 },
+  dropship_longnight: { src: 'dropship_longnight', tex: 1024, ratio: 0.42, q: 88 },
 };
 const CLIP_NAMES = [
   [/standing still/i, 'idle'], [/walking/i, 'walk'], [/running/i, 'run'],
