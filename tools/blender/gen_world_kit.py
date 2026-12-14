@@ -211,30 +211,85 @@ def finish_and_bake(name, bm, mat_keys, uv_scale=0.30):
 objs = []
 
 # ==============================================================================
-# 1. pylon_tower — High-Voltage Steel Lattice Transmission Tower (upgraded w/ footings & AO)
+# 1. pylon_tower — High-Voltage Steel Lattice Transmission Tower (100% welded, NO tacky blinking light!)
 # ==============================================================================
 bm = bmesh.new()
-mkeys = ['rust', 'steel', 'concrete', 'glow_red']
-h = 38.0; bw, tw = 4.6, 1.15
+mkeys = ['rust', 'steel', 'concrete']
+h = 36.0; bw, tw = 4.6, 1.15
 for sx in (-1, 1):
     for sy in (-1, 1):
         box(bm, (sx * bw, sy * bw, 0.7), (1.45, 1.45, 1.4), mat=2, bev=0.08)
         strut(bm, (sx * bw, sy * bw, 1.2), (sx * tw, sy * tw, h), 0.36, mat=0)
-for k in range(5):
-    t = (k + 1) / 5.6
-    z = t * h; w = bw + (tw - bw) * t
+# Horizontal & X-bracing welded cleanly on all 4 faces at every tier
+levels = [6.5, 13.0, 19.5, 26.0, 32.5, 35.8]
+prev_z, prev_w = 1.4, bw
+for z in levels:
+    t = z / h
+    w = bw + (tw - bw) * t
     box(bm, (0, w, z), (w * 2, 0.24, 0.24), mat=0, bev=0)
     box(bm, (0, -w, z), (w * 2, 0.24, 0.24), mat=0, bev=0)
     box(bm, (w, 0, z), (0.24, w * 2, 0.24), mat=0, bev=0)
     box(bm, (-w, 0, z), (0.24, w * 2, 0.24), mat=0, bev=0)
+    # Cross diagonals connecting previous ring cleanly to current ring
+    strut(bm, (-prev_w, prev_w, prev_z), (w, w, z), 0.16, mat=0)
+    strut(bm, (prev_w, -prev_w, prev_z), (-w, -w, z), 0.16, mat=0)
+    strut(bm, (prev_w, prev_w, prev_z), (w, -w, z), 0.16, mat=0)
+    strut(bm, (-prev_w, -prev_w, prev_z), (-w, w, z), 0.16, mat=0)
+    prev_z, prev_w = z, w
+# Two wide welded cross-arms with solid insulator strings
 for z, span in ((26.0, 14.0), (33.5, 11.0)):
     box(bm, (0, 0, z), (span, 0.72, 0.72), mat=0, bev=0.04)
-    box(bm, (0, 0, z + 0.9), (span * 0.8, 0.36, 0.36), mat=0, bev=0.02)
+    box(bm, (0, 0, z + 0.85), (span * 0.78, 0.34, 0.34), mat=0, bev=0.02)
     for sx in (-1, 1):
-        cyl(bm, (sx * (span * 0.47), 0, z - 1.15), 0.24, 0.24, 1.85, segs=8, mat=1, smooth=True)
-box(bm, (0, 0, h + 2.4), (0.24, 0.24, 4.8), mat=1, bev=0)
-cyl(bm, (0, 0, h + 5.0), 0.34, 0.34, 0.45, segs=8, mat=3, smooth=True)
+        strut(bm, (sx * (tw + 0.4), 0, z + 2.2), (sx * (span * 0.48), 0, z + 0.2), 0.20, mat=0)
+        cyl(bm, (sx * (span * 0.47), 0, z - 1.05), 0.22, 0.22, 1.75, segs=8, mat=1, smooth=True)
+# Clean welded lightning spire cap (NO giant glowing red bulb!)
+box(bm, (0, 0, h + 0.2), (2.5, 2.5, 0.4), mat=1, bev=0.04)
+cyl(bm, (0, 0, h + 2.6), 0.18, 0.06, 4.6, segs=6, mat=1, smooth=False)
 objs.append(finish_and_bake('pylon_tower', bm, mkeys, uv_scale=0.30))
+
+# ==============================================================================
+# 1B. prop_comms_tower — Solid Welded Military Radar & Comms Tower (NO floating parts, NO blinking red ball!)
+# ==============================================================================
+bm = bmesh.new()
+mkeys = ['concrete', 'conc_dk', 'gunmetal', 'steel', 'rust']
+# Solid anchored reinforced concrete base bunker (z=0..4.6m)
+box(bm, (0, 0, 0.5), (9.4, 9.4, 1.0), mat=1, bev=0.12)
+box(bm, (0, 0, 2.6), (8.2, 8.2, 3.6), mat=0, bev=0.14)
+box(bm, (0, 0, 4.5), (8.6, 8.6, 0.5), mat=1, bev=0.08)
+# 4 continuous tapered steel truss legs welded directly from roof (z=4.5) into upper deck (z=35.5)
+th = 35.5; tb = 3.2; tt = 1.5
+for sx in (-1, 1):
+    for sy in (-1, 1):
+        strut(bm, (sx * tb, sy * tb, 4.5), (sx * tt, sy * tt, th), 0.42, mat=2)
+prev_z, prev_w = 4.5, tb
+for z in (10.5, 16.5, 22.5, 28.5, 34.5):
+    t = (z - 4.5) / (th - 4.5)
+    w = tb + (tt - tb) * t
+    box(bm, (0, w, z), (w * 2, 0.28, 0.28), mat=2, bev=0)
+    box(bm, (0, -w, z), (w * 2, 0.28, 0.28), mat=2, bev=0)
+    box(bm, (w, 0, z), (0.28, w * 2, 0.28), mat=2, bev=0)
+    box(bm, (-w, 0, z), (0.28, w * 2, 0.28), mat=2, bev=0)
+    strut(bm, (-prev_w, prev_w, prev_z), (w, w, z), 0.18, mat=4)
+    strut(bm, (prev_w, -prev_w, prev_z), (-w, -w, z), 0.18, mat=4)
+    strut(bm, (prev_w, prev_w, prev_z), (w, -w, z), 0.18, mat=4)
+    strut(bm, (-prev_w, -prev_w, prev_z), (-w, w, z), 0.18, mat=4)
+    prev_z, prev_w = z, w
+# Solid welded upper electronics deck & parapet railing (z=35.2..37.2m)
+box(bm, (0, 0, 35.5), (5.6, 5.6, 0.9), mat=2, bev=0.08)
+box(bm, (0, 0.4, 37.2), (3.8, 3.4, 2.5), mat=3, bev=0.10)
+for s in (-2.6, 2.6):
+    box(bm, (0, s, 36.6), (5.4, 0.16, 0.16), mat=3, bev=0)
+    box(bm, (s, 0, 36.6), (0.16, 5.4, 0.16), mat=3, bev=0)
+# Solid welded mounting arm + parabolic radar dish bolted directly to the electronics housing
+box(bm, (0, -1.6, 37.4), (1.1, 1.4, 1.1), mat=2, bev=0.05)
+cyl(bm, (0, -2.4, 37.6), 2.4, 0.55, 1.0, segs=14, rot=(math.pi * 0.42, 0, 0), mat=3, smooth=True)
+cyl(bm, (0, -3.1, 37.8), 0.12, 0.12, 1.4, segs=8, rot=(math.pi * 0.42, 0, 0), mat=2, smooth=True)
+# Continuous central mast welded directly into the electronics cabin roof (z=38.4..46.5m — ZERO floating gap!)
+cyl(bm, (0, 0.4, 42.4), 0.34, 0.12, 8.2, segs=8, mat=3, smooth=False)
+for mz in (40.5, 43.2):
+    box(bm, (0, 0.4, mz), (2.4, 0.18, 0.18), mat=2, bev=0)
+objs.append(finish_and_bake('prop_comms_tower', bm, mkeys, uv_scale=0.25))
 
 # ==============================================================================
 # 2. prop_bunker — Reinforced Dominion Concrete Field Pillbox & Command Bunker

@@ -73,10 +73,10 @@ BASE_MATS = {
     'cit_wall':  pbr('bio_cit_wall', 'concrete_layers_02',   metal=0.08, rough=0.84, tint=(0.34, 0.33, 0.36)),
     'copper':    pbr('bio_copper',   'rusty_metal_02',       metal=0.64, rough=0.48, tint=(0.64, 0.36, 0.20)),
     'hazard':    pbr('bio_hazard',   'metal_plate',          metal=0.28, rough=0.64, tint=(0.58, 0.42, 0.14)),
-    'glow_cyan': plain('bio_glow_cyan', (0.04, 0.20, 0.28), 0.20, 0.0, ((0.22, 0.82, 1.0), 5.5)),
-    'glow_red':  plain('bio_glow_red',  (0.24, 0.02, 0.02), 0.20, 0.0, ((1.0, 0.16, 0.08), 6.5)),
-    'glow_amb':  plain('bio_glow_amb',  (0.26, 0.12, 0.02), 0.20, 0.0, ((1.0, 0.52, 0.12), 5.0)),
-    'glow_vio':  plain('bio_glow_vio',  (0.12, 0.05, 0.24), 0.20, 0.0, ((0.48, 0.36, 1.0), 6.0)),
+    'glow_cyan': plain('bio_glow_cyan', (0.04, 0.20, 0.28), 0.20, 0.0, ((0.18, 0.65, 0.82), 2.4)),
+    'glow_red':  plain('bio_glow_red',  (0.24, 0.02, 0.02), 0.20, 0.0, ((0.92, 0.18, 0.08), 3.0)),
+    'glow_amb':  plain('bio_glow_amb',  (0.26, 0.12, 0.02), 0.20, 0.0, ((0.95, 0.48, 0.12), 2.8)),
+    'glow_vio':  plain('bio_glow_vio',  (0.12, 0.05, 0.24), 0.20, 0.0, ((0.40, 0.30, 0.82), 2.6)),
 }
 
 def make_grime_material():
@@ -397,9 +397,9 @@ for i in range(6):
     cyl(bm, (ca * 7.35, sa * 7.35, 13.5), 0.36, 0.36, 17.5, segs=8, mat=3, smooth=True)
     # Lower concrete anchor gusset
     box(bm, (ca * 7.2, sa * 7.2, 5.2), (1.8, 2.4, 6.8), rot=(0, 0, a + math.pi / 2), mat=1, bev=0.10)
-# Crown dark collector cage & narrow cyan discharge prong
-cyl(bm, (0, 0, 34.8), 3.1, 1.8, 2.4, segs=6, mat=2, smooth=False)
-cyl(bm, (0, 0, 37.8), 0.72, 0.28, 4.2, segs=6, mat=5, smooth=False)
+# Crown dark collector cage & welded armored steel cap (zero floating cone!)
+cyl(bm, (0, 0, 34.4), 3.4, 2.2, 2.8, segs=6, mat=2, smooth=False)
+cyl(bm, (0, 0, 36.4), 1.6, 0.5, 2.4, segs=6, mat=0, smooth=False)
 objs.append(finish_and_bake('bio_reactor_core', bm, mkeys, uv_scale=0.15))
 
 # ==============================================================================

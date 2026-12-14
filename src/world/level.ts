@@ -106,7 +106,7 @@ export function repairTripoTexture(mat: THREE.MeshStandardMaterial, mode: 'prop'
 /** Procedural Blender city kit (models/buildings.glb), studio kit (world_kit.glb), and 4-biome landmark kit (biome_kit.glb). */
 export const KIT = ['bld_block_a', 'bld_block_b', 'bld_tower_c', 'bld_block_c', 'bld_shops'] as const;
 export const LANDMARKS = ['lm_spire', 'lm_tank', 'lm_tank_broken', 'lm_piperack', 'lm_overpass', 'lm_hall'] as const;
-export const WORLD_KIT = ['pylon_tower', 'prop_bunker', 'prop_radar_van', 'prop_cargo_rack', 'prop_blast_wall', 'prop_pipe_manifold', 'prop_flood_tower'] as const;
+export const WORLD_KIT = ['pylon_tower', 'prop_comms_tower', 'prop_bunker', 'prop_radar_van', 'prop_cargo_rack', 'prop_blast_wall', 'prop_pipe_manifold', 'prop_flood_tower'] as const;
 export const BIOME_KIT = ['bio_aquifer_dam', 'bio_pipe_arch', 'bio_canyon_arch', 'bio_silo_cluster', 'bio_reactor_core', 'bio_citadel_wall', 'bio_basalt_spire'] as const;
 export type KitName = (typeof KIT)[number] | (typeof LANDMARKS)[number] | (typeof WORLD_KIT)[number] | (typeof BIOME_KIT)[number];
 export type PropName = ModelName | KitName;
@@ -118,7 +118,7 @@ const isKit = (n: PropName): n is KitName => isBuildingKit(n) || isWorldKit(n) |
 const KIT_FOOT: Record<KitName, [number, number]> = {
   bld_block_a: [25.6, 12], bld_block_b: [21.6, 11], bld_tower_c: [23.6, 14.4], bld_block_c: [16.5, 16], bld_shops: [32, 10], lm_hall: [48, 26],
   lm_spire: [30, 30], lm_tank: [19, 19], lm_tank_broken: [19, 19], lm_piperack: [44, 5.2], lm_overpass: [120, 14],
-  pylon_tower: [10, 10], prop_bunker: [10.4, 8.4], prop_radar_van: [5.4, 7.6], prop_cargo_rack: [5.8, 4.0], prop_blast_wall: [8.4, 2.5], prop_pipe_manifold: [7.4, 4.6], prop_flood_tower: [3.2, 3.6],
+  pylon_tower: [10, 10], prop_comms_tower: [9.6, 9.6], prop_bunker: [10.4, 8.4], prop_radar_van: [5.4, 7.6], prop_cargo_rack: [5.8, 4.0], prop_blast_wall: [8.4, 2.5], prop_pipe_manifold: [7.4, 4.6], prop_flood_tower: [3.2, 3.6],
   bio_aquifer_dam: [44, 15], bio_pipe_arch: [39, 7], bio_canyon_arch: [36, 12], bio_silo_cluster: [25, 19],
   bio_reactor_core: [18, 18], bio_citadel_wall: [40, 14], bio_basalt_spire: [14, 14],
 };
@@ -143,6 +143,7 @@ const SIZES: Partial<Record<PropName, { size: number; byHeight?: boolean; sink?:
   lm_piperack: { size: 1, sink: 0.2, shadow: true },
   lm_overpass: { size: 1, sink: 0.2, shadow: true },
   pylon_tower: { size: 1, sink: 0.4, shadow: true },
+  prop_comms_tower: { size: 1, sink: 0.5, shadow: true },
   prop_bunker: { size: 1, sink: 0.25, shadow: true },
   prop_radar_van: { size: 1, sink: 0.15, shadow: true },
   prop_cargo_rack: { size: 1, sink: 0.12, shadow: true },
@@ -182,7 +183,6 @@ export class Level {
   readonly colliders: Collider[] = [];
   private grid = new Map<number, Collider[]>();
   private static readonly CELL = 24;
-  private beacons: THREE.MeshBasicMaterial[] = [];
   private bannerMats: THREE.ShaderMaterial[] = [];
   private waypointMesh?: THREE.Group;
   private objective?: ReturnType<typeof createObjectiveMarker>;
@@ -286,7 +286,10 @@ export class Level {
         const srcMat = (part.material as THREE.MeshStandardMaterial).clone();
         if (m.kit) {
           if (/glow/.test(srcMat.name)) {
-            srcMat.emissiveIntensity = 1.6;
+            srcMat.emissiveIntensity = 1.15;
+          } else if (/beacon|fire/.test(srcMat.name)) {
+            srcMat.emissiveIntensity = 0.55;
+            repairTripoTexture(srcMat, 'city', true);
           } else {
             srcMat.envMapIntensity = /dark|obsidian|blue_stl|copper/.test(srcMat.name) ? 0.92 : 0.60;
             if (srcMat.normalMap) srcMat.normalScale.set(1.35, 1.35);
@@ -321,17 +324,19 @@ export class Level {
     this.batches.clear();
   }
 
-  /** Overhead sagging catenary power cables slung between highway transmission pylons. */
+  /** Overhead sagging catenary power cables anchored accurately to each pylon's rotated cross-arm insulators! */
   private addPowerCables(pairs: [THREE.Vector3, THREE.Vector3][]) {
     const pos: number[] = [];
     const segs = 14;
+    // Matches pylon_tower yaw = 0.15 cross-arm X-axis tips: lower arm span=14m (tip ±6.5m @ z=24.3m), upper span=11m (tip ±5.1m @ z=31.8m)
+    const cy = Math.cos(0.15), sy = Math.sin(0.15);
     for (const [a, b] of pairs) {
-      for (const hOff of [25.5, 33.0]) {
-        for (const lat of [-5.2, 5.2]) {
-          const perp = new THREE.Vector3(-(b.z - a.z), 0, b.x - a.x).normalize().multiplyScalar(lat);
-          const p0 = a.clone().add(perp); p0.y = heightAt(p0.x, p0.z) + hOff;
-          const p1 = b.clone().add(perp); p1.y = heightAt(p1.x, p1.z) + hOff;
-          const sag = Math.min(9, p0.distanceTo(p1) * 0.065);
+      for (const [hOff, arm] of [[24.3, 6.5], [31.8, 5.1]] as const) {
+        for (const sgn of [-1, 1]) {
+          const ox = sgn * arm * cy, oz = -sgn * arm * sy;
+          const p0 = new THREE.Vector3(a.x + ox, heightAt(a.x, a.z) + hOff, a.z + oz);
+          const p1 = new THREE.Vector3(b.x + ox, heightAt(b.x, b.z) + hOff, b.z + oz);
+          const sag = Math.min(8.5, p0.distanceTo(p1) * 0.06);
           for (let i = 0; i < segs; i++) {
             const t0 = i / segs, t1 = (i + 1) / segs;
             const q0 = p0.clone().lerp(p1, t0); q0.y -= Math.sin(t0 * Math.PI) * sag;
@@ -413,34 +418,9 @@ export class Level {
     this.place(KIT[i % KIT.length], x, z, face);
   }
 
-  /** Procedural tall military comms/radar tower with blinking HDR red aviation beacon. */
-  private addCommsTower(x: number, z: number, height = 52) {
-    const y = heightAt(x, z);
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    const steel = new THREE.MeshStandardMaterial({ color: 0x3b3835, roughness: 0.7, metalness: 0.65 });
-    const base = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 8), new THREE.MeshStandardMaterial({ color: 0x5c5650, roughness: 0.9 }));
-    base.position.y = 2.5; base.castShadow = true; base.receiveShadow = true; g.add(base);
-    // 4 tapered lattice legs
-    const legGeo = new THREE.CylinderGeometry(0.28, 0.45, height, 5);
-    for (const [lx, lz] of [[-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4], [2.4, 2.4]]) {
-      const leg = new THREE.Mesh(legGeo, steel);
-      leg.position.set(lx * 0.55, height * 0.5 + 3, lz * 0.55);
-      leg.rotation.set(lz * 0.022, 0, -lx * 0.022);
-      g.add(leg);
-    }
-    // Cross-arms & radar dish
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(6, 0.8, 6), steel); deck.position.y = height * 0.78; g.add(deck);
-    const dish = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 0.6, 1.8, 12), steel);
-    dish.position.set(0, height * 0.84, 2.6); dish.rotation.x = Math.PI * 0.42; g.add(dish);
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.2, 12, 6), steel); spire.position.y = height + 6; g.add(spire);
-    // Blinking HDR beacon
-    const bMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2a14).multiplyScalar(3.5), toneMapped: false });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 8), bMat);
-    bulb.position.y = height + 12; g.add(bulb);
-    this.beacons.push(bMat);
-    this.group.add(g);
-    this.colliders.push({ x, z, hx: 4.5, hz: 4.5, c: 1, s: 0, top: y + height, base: y });
+  /** Solid welded Angelo 2.3.0 military comms & radar tower (replaces old floating procedural tower & blinking ball!). */
+  private addCommsTower(x: number, z: number, height = 46) {
+    this.place('prop_comms_tower', x, z, Math.atan2(-x, -z), height / 46, true);
   }
 
   /** Procedural street floodlight mast with warm HDR amber lamp (slim profile, offset cleanly from chase cam). */
@@ -726,9 +706,6 @@ export class Level {
   }
 
   update(t: number, waypoint: THREE.Vector3 | null, camPos?: THREE.Vector3) {
-    // Blink aviation beacons on comms towers & animate wind-torn banners
-    const pulse = Math.sin(t * 3.2) > 0.35 ? 3.8 : 0.35;
-    for (const m of this.beacons) m.color.setRGB(1.0 * pulse, 0.15 * pulse, 0.08 * pulse);
     for (const bm of this.bannerMats) bm.uniforms.uTime.value = t;
     if (this.waypointMesh) {
       this.waypointMesh.visible = !!waypoint;

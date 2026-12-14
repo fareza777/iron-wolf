@@ -387,21 +387,11 @@ export function createDistantWar(scene: THREE.Scene, assets: Assets) {
   carrierWrap.scale.setScalar(2.1);
   carrierWrap.position.set(220, 340, -1080);
   carrierWrap.rotation.set(0.03, -0.52, 0.02);
+  // Hide temporary blocky Sky-Carrier until replaced with the approved Tripo Studio 3D warship!
+  carrierWrap.visible = false;
   group.add(carrierWrap);
 
-  // 2. Pooled Horizon AA Flak Tracers (20 concurrent rising tracer streaks along the outer mountains)
-  const MAX_TRACERS = 20;
-  interface Tracer { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; active: boolean }
-  const tracers: Tracer[] = Array.from({ length: MAX_TRACERS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, life: 1, active: false }));
-  const tPos = new Float32Array(MAX_TRACERS * 6);
-  const tGeo = new THREE.BufferGeometry();
-  tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
-  const tMat = new THREE.LineBasicMaterial({ color: 0xffa854, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const tLines = new THREE.LineSegments(tGeo, tMat);
-  tLines.frustumCulled = false;
-  group.add(tLines);
-
-  // 3. Branching 3D Horizon Lightning Bolt (shown for 0.16s whenever storm lightning flashes!)
+  // 2. Branching 3D Horizon Lightning Bolt (shown for 0.16s whenever storm lightning flashes!)
   const BOLT_SEGS = 22;
   const bPos = new Float32Array(BOLT_SEGS * 6);
   const bGeo = new THREE.BufferGeometry();
@@ -411,7 +401,6 @@ export function createDistantWar(scene: THREE.Scene, assets: Assets) {
   bolt.frustumCulled = false;
   group.add(bolt);
 
-  let tracerCd = 0.5;
   let boltT = 0;
   let prevFlash = 0;
 
@@ -473,40 +462,6 @@ export function createDistantWar(scene: THREE.Scene, assets: Assets) {
       } else {
         bMat.opacity = 0;
       }
-
-      // Spawn distant AA flak tracer streaks firing from perimeter hills up toward the sky
-      tracerCd -= dt;
-      if (tracerCd <= 0) {
-        tracerCd = stage >= 7 ? 0.28 + Math.random() * 0.45 : 0.55 + Math.random() * 0.9;
-        const slot = tracers.find((tr) => !tr.active);
-        if (slot) {
-          const ang = Math.random() * Math.PI * 2;
-          const dist = 420 + Math.random() * 140;
-          slot.x = Math.cos(ang) * dist;
-          slot.y = 32 + Math.random() * 25;
-          slot.z = Math.sin(ang) * dist;
-          slot.vx = -Math.cos(ang) * (25 + Math.random() * 40) + (Math.random() - 0.5) * 50;
-          slot.vy = 115 + Math.random() * 75;
-          slot.vz = -Math.sin(ang) * (25 + Math.random() * 40) + (Math.random() - 0.5) * 50;
-          slot.t = 0; slot.life = 1.1 + Math.random() * 0.9; slot.active = true;
-        }
-      }
-
-      for (let i = 0; i < MAX_TRACERS; i++) {
-        const tr = tracers[i];
-        const o = i * 6;
-        if (!tr.active) {
-          tPos[o] = tPos[o + 1] = tPos[o + 2] = tPos[o + 3] = tPos[o + 4] = tPos[o + 5] = 0;
-          continue;
-        }
-        tr.t += dt;
-        tr.x += tr.vx * dt; tr.y += tr.vy * dt; tr.z += tr.vz * dt;
-        const tail = 0.14;
-        tPos[o] = tr.x; tPos[o + 1] = tr.y; tPos[o + 2] = tr.z;
-        tPos[o + 3] = tr.x - tr.vx * tail; tPos[o + 4] = tr.y - tr.vy * tail; tPos[o + 5] = tr.z - tr.vz * tail;
-        if (tr.t >= tr.life) tr.active = false;
-      }
-      (tGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     },
   };
 }
