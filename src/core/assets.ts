@@ -36,6 +36,8 @@ export class Assets {
     let done = 0, total = 0;
     const track = <T>(p: Promise<T>) => { total++; return p.then((v) => { onProgress(++done / total); return v; }); };
 
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const maxAniso = Math.min(isMobile ? 4 : 8, gl.capabilities.getMaxAnisotropy());
     for (const n of MODEL_NAMES) {
       jobs.push(track(this.gltf.loadAsync(`models/${n}.glb`).then((g) => {
         g.scene.traverse((o) => {
@@ -43,7 +45,7 @@ export class Assets {
           if (m.isMesh) {
             m.castShadow = true; m.receiveShadow = true; sanitizeNormals(m.geometry);
             const mat = m.material as THREE.MeshStandardMaterial;
-            for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap]) if (t) t.anisotropy = gl.capabilities.getMaxAnisotropy();
+            for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap]) if (t) t.anisotropy = maxAniso;
           }
         });
         this.models.set(n, g);
@@ -57,7 +59,7 @@ export class Assets {
     for (const t of texList) {
       jobs.push(track(this.tex.loadAsync(`tex/${t}.webp`).then((tx) => {
         tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-        tx.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+        tx.anisotropy = maxAniso;
         if (t.endsWith('_diff')) tx.colorSpace = THREE.SRGBColorSpace;
         this.textures.set(t, tx);
       })));

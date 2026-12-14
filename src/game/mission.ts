@@ -57,6 +57,8 @@ export class Mission {
     addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Escape') this.skipRequested = true; });
   }
 
+  requestSkip() { this.skipRequested = true; }
+
   private wait(sec: number, skippable = false) {
     return new Promise<void>((resolve) => {
       if (skippable && this.skipRequested) { resolve(); return; }

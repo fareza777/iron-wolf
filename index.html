@@ -2,8 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#120e0a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="IRON WOLF — Heavy 3D mech action shooter across 5 chapters, 4 biomes, Survival, and Boss Rush. Built for desktop and mobile browsers." />
+  <meta property="og:title" content="IRON WOLF — 3D Mech Action Shooter" />
+  <meta property="og:description" content="Pilot the WLF-7 Iron Wolf mech through a 5-chapter war campaign, endless survival, and titan boss rush." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="./og-cover.jpg" />
   <title>IRON WOLF — Kessel Front</title>
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="./favicon.png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./src/ui/style.css" />
 </head>
 <body>
@@ -102,8 +115,33 @@
     <div id="damage-vignette"></div>
     <div id="cockpit" class="hidden"></div>
     <div id="titlecard" class="hidden"><div id="tc-small"></div><div id="tc-big"></div></div>
+    <!-- Mobile & Tablet Multi-Touch Mech Controls (auto-shown only on touch devices during gameplay) -->
+    <div id="touch-ui">
+      <div id="joy-zone">
+        <div id="joy-base"><div id="joy-knob"></div></div>
+      </div>
+      <div id="aim-zone"></div>
+      <div id="touch-top">
+        <button type="button" class="t-mini" data-act="pause" aria-label="Pause">II</button>
+        <button type="button" class="t-mini" id="t-wpn" data-act="weapon">AC/20</button>
+        <button type="button" class="t-mini" data-act="cockpit">CAM</button>
+      </div>
+      <div id="touch-actions">
+        <button type="button" class="t-btn t-strike" id="t-strike" data-act="strike"><span>STRIKE</span><em id="t-strike-cd">35%</em></button>
+        <button type="button" class="t-btn t-vent" id="t-vent" data-act="vent"><span>VENT</span><em id="t-vent-cd"></em></button>
+        <button type="button" class="t-btn t-shield" id="t-shield" data-act="shield"><span>SHIELD</span><em id="t-shield-cd"></em></button>
+        <button type="button" class="t-btn t-dash" id="t-dash" data-act="dash"><span>DASH</span><em id="t-dash-cd"></em></button>
+        <button type="button" class="t-btn t-laser" id="t-laser" data-act="laser"><span>LASER</span><em id="t-laser-cd"></em></button>
+        <button type="button" class="t-btn t-missile" id="t-missile" data-act="missile"><span>LRM</span><em id="t-missile-cd"></em></button>
+        <button type="button" class="t-btn t-jet" id="t-jet" data-act="jet"><span>JET</span></button>
+        <button type="button" class="t-btn t-slam hidden" id="t-slam" data-act="slam"><span>SLAM</span></button>
+        <button type="button" class="t-btn t-fire" id="t-fire" data-act="fire"><span>FIRE</span></button>
+      </div>
+      <button type="button" id="touch-skip" class="t-skip hidden" data-act="skip">SKIP &raquo;</button>
+    </div>
     <div id="fade"></div>
   </div>
+  <div id="rotate-hint" class="hidden"><span>ROTATE DEVICE TO LANDSCAPE FOR FULL MECH HUD</span><button type="button" id="rotate-dismiss">&times;</button></div>
 
   <!-- Between-Sector / Between-Wave Field Upgrade Modal -->
   <div id="upgrade-screen" class="hidden">

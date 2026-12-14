@@ -309,10 +309,12 @@ export class Player implements Damageable {
     const right = v2.set(fwd.z, 0, -fwd.x);
     const wish = v3.set(0, 0, 0);
     if (canAct) {
-      if (inp.down('KeyW')) wish.add(fwd);
-      if (inp.down('KeyS')) wish.sub(fwd);
-      if (inp.down('KeyD')) wish.sub(right);
-      if (inp.down('KeyA')) wish.add(right);
+      if (inp.down('KeyW') || inp.down('ArrowUp')) wish.add(fwd);
+      if (inp.down('KeyS') || inp.down('ArrowDown')) wish.sub(fwd);
+      if (inp.down('KeyD') || inp.down('ArrowRight')) wish.sub(right);
+      if (inp.down('KeyA') || inp.down('ArrowLeft')) wish.add(right);
+      if (Math.abs(inp.moveY) > 0.08) wish.addScaledVector(fwd, inp.moveY);
+      if (Math.abs(inp.moveX) > 0.08) wish.addScaledVector(right, -inp.moveX);
     }
 
     // --- Thruster Boost Dash (Q), Coolant Vent (R), & Active Aegis Shield (F)
@@ -348,7 +350,7 @@ export class Player implements Damageable {
       this.shieldMesh.visible = false;
     }
 
-    const sprint = canAct && inp.down('ShiftLeft') && (this.heat < 88 || this.overdriveT > 0);
+    const sprint = canAct && (inp.down('ShiftLeft') || inp.down('ShiftRight') || inp.touchSprint) && (this.heat < 88 || this.overdriveT > 0);
     // Out-of-combat traversal boost: brisk sprint with zero heat buildup when moving between sectors!
     const inCombat = this.g.targets.length > 1 && this.g.targets.some((t) => t !== this && t.alive && t.team === 'enemy');
     const maxSpeed = (sprint ? (inCombat ? PLAYER.runSpeed : PLAYER.runSpeed * 1.22) : PLAYER.walkSpeed) * (this.shutdown > 0 ? 0.25 : 1);

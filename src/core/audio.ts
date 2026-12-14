@@ -19,6 +19,7 @@ export class Audio {
   private lastPlay = new Map<string, number>();
   muted = false;
   private adMuted = false;
+  private hiddenMuted = false;
   volumes = { master: 0.9, ambience: 0.6, sfx: 1.0 };
   /** Capture hook: logs every one-shot so footage can be re-scored offline in sync. */
   recorder: ((e: { name: string; idx: number; vol: number; rate: number }) => void) | null = null;
@@ -41,6 +42,10 @@ export class Audio {
       this.muted = !!JSON.parse(localStorage.getItem('iw_muted') ?? 'false');
     } catch { /* defaults */ }
     this.applyVolumes();
+    // Unlock WebAudio reliably on iOS Safari & Android Chrome on first user gesture
+    const unlock = () => this.resume();
+    addEventListener('pointerdown', unlock, { passive: true, once: true });
+    addEventListener('touchstart', unlock, { passive: true, once: true });
   }
 
   async load(onProgress: (f: number) => void) {
@@ -62,13 +67,14 @@ export class Audio {
 
   setMuted(m: boolean) { this.muted = m; try { localStorage.setItem('iw_muted', JSON.stringify(m)); } catch { /* ignore */ } this.applyVolumes(); }
   setAdMuted(m: boolean) { this.adMuted = m; this.applyVolumes(); }
+  setHiddenMuted(m: boolean) { this.hiddenMuted = m; this.applyVolumes(); }
   setVolume(k: 'master' | 'ambience' | 'sfx', v: number) {
     this.volumes[k] = v;
     try { localStorage.setItem('iw_audio', JSON.stringify(this.volumes)); } catch { /* ignore */ }
     this.applyVolumes();
   }
   private applyVolumes() {
-    this.master.gain.value = (this.muted || this.adMuted) ? 0 : this.volumes.master;
+    this.master.gain.value = (this.muted || this.adMuted || this.hiddenMuted) ? 0 : this.volumes.master;
     this.ambVol.gain.value = this.volumes.ambience;
     this.sfx.gain.value = this.volumes.sfx;
   }
@@ -78,7 +84,7 @@ export class Audio {
   /** Distance-attenuated one-shot. `minGap` throttles very rapid repeats of the same sound. */
   play(name: string, opts: { pos?: THREE.Vector3; volume?: number; rate?: number; minGap?: number; range?: number } = {}) {
     const list = this.buffers.get(name);
-    if (!list?.length || this.muted || this.adMuted) return;
+    if (!list?.length || this.muted || this.adMuted || this.hiddenMuted) return;
     const now = this.ctx.currentTime;
     if (opts.minGap && now - (this.lastPlay.get(name) ?? -1) < opts.minGap) return;
     this.lastPlay.set(name, now);

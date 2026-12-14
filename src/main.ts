@@ -152,12 +152,20 @@ async function boot() {
     const spec = H_WEAPONS.find((x) => x.id === w) ?? H_WEAPONS[0];
     const cn = $('cannon-name');
     if (cn) cn.textContent = spec.name;
+    const tw = document.getElementById('t-wpn');
+    if (tw) tw.textContent = w === 'railrifle' ? 'RAIL' : w === 'flak' ? 'FLAK' : 'AC/20';
     $('wpn-tabs')?.querySelectorAll('span').forEach((el) => {
       el.classList.toggle('active', el.getAttribute('data-w') === w);
     });
   };
   player.onWeaponChange = syncWeaponHud;
   player.setPrimaryWeapon(hangar.weapon, true);
+  input.onCycleWeapon = () => {
+    if (!playing || upgradeOpen) return;
+    const order: PrimaryWeaponId[] = ['autocannon', 'railrifle', 'flak'];
+    const next = order[(order.indexOf(player.primaryWeapon) + 1) % order.length];
+    player.setPrimaryWeapon(next);
+  };
   g.targets.push(player);
   proj.onPlayerHit = (kill, crit) => {
     hud.hitmarker(kill, crit);
@@ -596,6 +604,7 @@ async function boot() {
 
   const openSettings = () => {
     if (upgradeOpen) return;
+    input.clearAll();
     syncSettings(); setEl.classList.remove('hidden');
     if (playing) { pausedScale = g.timeScale || 1; g.timeScale = 0; input.enabled = false; document.exitPointerLock?.(); }
   };
@@ -606,13 +615,31 @@ async function boot() {
   $('btn-settings').addEventListener('click', () => { audio.resume(); openSettings(); });
   $('btn-settings-close').addEventListener('click', closeSettings);
 
-  // CrazyGames QA compliance: auto-pause when ESC unlocks pointer or tab loses visibility!
+  // CrazyGames QA compliance: auto-pause + silence audio when ESC unlocks pointer or tab loses visibility!
   input.onUnlock = () => {
     if (playing && !upgradeOpen && setEl.classList.contains('hidden')) openSettings();
   };
+  input.onPause = () => {
+    if (playing && !upgradeOpen) setEl.classList.contains('hidden') ? openSettings() : closeSettings();
+  };
+  input.onSkip = () => mission.requestSkip();
   document.addEventListener('visibilitychange', () => {
+    audio.setHiddenMuted(document.hidden);
     if (document.hidden && playing && !upgradeOpen && setEl.classList.contains('hidden')) openSettings();
   });
+
+  // Dismissible landscape orientation suggestion on narrow portrait mobile screens
+  let rotateDismissed = false;
+  const syncRotateHint = () => {
+    const el = document.getElementById('rotate-hint');
+    if (!el) return;
+    const show = !rotateDismissed && document.body.classList.contains('is-touch') && innerHeight > innerWidth && innerWidth < 760;
+    el.classList.toggle('hidden', !show);
+  };
+  document.getElementById('rotate-dismiss')?.addEventListener('click', () => { rotateDismissed = true; syncRotateHint(); });
+  addEventListener('resize', syncRotateHint);
+  addEventListener('orientationchange', () => setTimeout(syncRotateHint, 150));
+  syncRotateHint();
   addEventListener('keydown', (e) => {
     if (e.code === 'KeyM') { audio.setMuted(!audio.muted); syncSettings(); }
     if (e.code === 'KeyP' && playing && !upgradeOpen) setEl.classList.contains('hidden') ? openSettings() : closeSettings();
@@ -698,6 +725,7 @@ async function boot() {
         missileCd: Math.max(0, player.missileCd), laserCd: Math.max(0, player.laserCd),
         dashCd: Math.max(0, player.dashCd), ventCd: Math.max(0, player.ventCd),
         shieldCd: Math.max(0, player.shieldCd), shieldActive: player.shieldT > 0, strikeCharge: player.strikeCharge,
+        grounded: player.isGrounded, slamCd: player.slamCd,
         shutdown: player.shutdown > 0, overcharged: player.overcharged,
         score: g.stats.score, combo: g.stats.combo,
         yaw: player.rig.yaw, legYaw: player.legYaw, camera: renderer.camera, playerPos: player.pos, lock, blips, onTarget: player.aimAssist,

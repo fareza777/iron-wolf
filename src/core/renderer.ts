@@ -21,31 +21,34 @@ export class Renderer {
   private pixelRatio = 1;
   private frameTimes: number[] = [];
   private chromaPulse = 0;
+  readonly isMobile: boolean;
   quality: Quality = 'med';
 
   constructor(canvas: HTMLCanvasElement, scene: THREE.Scene) {
     const dbg = new URLSearchParams(location.search);
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    this.isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (coarse && Math.min(innerWidth, innerHeight) <= 900);
     const saved = (localStorage.getItem('iw_quality') as Quality | null);
     if (dbg.has('ao')) this.quality = 'high';
     else if (dbg.has('noao')) this.quality = 'med';
     else if (saved === 'low' || saved === 'med' || saved === 'high') this.quality = saved;
-    else this.quality = 'med';
+    else this.quality = this.isMobile ? 'low' : 'med';
 
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, stencil: false, depth: true, powerPreference: 'high-performance' });
     this.gl.shadowMap.enabled = true;
-    this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.gl.shadowMap.type = this.isMobile ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     this.gl.toneMapping = THREE.NoToneMapping;
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
     this.pixelRatio = Math.min(window.devicePixelRatio, this.maxDpr());
     this.gl.setPixelRatio(this.pixelRatio);
 
     this.camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.35, 2400);
-    // Hardware WebGL2 MSAA: 2x on MED gives super smooth FPS on iGPU with crisp edges; 4x on HIGH
-    const msaa = this.quality === 'high' ? 4 : this.quality === 'med' ? 2 : 0;
+    // Hardware WebGL2 MSAA: skip on mobile/LOW (mobile TBDR GPUs choke on multisampled HalfFloat buffers); 2x MED, 4x HIGH on desktop
+    const msaa = this.isMobile ? 0 : (this.quality === 'high' ? 4 : this.quality === 'med' ? 2 : 0);
     this.composer = new EffectComposer(this.gl, { frameBufferType: THREE.HalfFloatType, multisampling: msaa });
     this.composer.addPass(new RenderPass(scene, this.camera));
 
-    if (!dbg.has('noao')) {
+    if (!dbg.has('noao') && !this.isMobile) {
       const ao = new N8AOPostPass(scene, this.camera, innerWidth, innerHeight);
       Object.assign(ao.configuration, { aoRadius: 4, distanceFalloff: 1.5, intensity: 2.0, gammaCorrection: false, halfRes: true, aoSamples: 6, denoiseSamples: 4, denoiseRadius: 6, color: new THREE.Color(0x0c0907) });
       ao.enabled = this.quality === 'high';
@@ -68,9 +71,12 @@ export class Renderer {
 
     this.resize();
     addEventListener('resize', () => this.resize());
+    addEventListener('orientationchange', () => setTimeout(() => this.resize(), 140));
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
   }
 
   private maxDpr() {
+    if (this.isMobile) return this.quality === 'low' ? 1.0 : this.quality === 'med' ? 1.15 : 1.3;
     return this.quality === 'low' ? 1.0 : this.quality === 'med' ? 1.25 : 1.5;
   }
 
@@ -83,7 +89,7 @@ export class Renderer {
     this.quality = q;
     try { localStorage.setItem('iw_quality', q); } catch { /* ignore */ }
     if (this.aoPass) this.aoPass.enabled = q === 'high';
-    this.composer.multisampling = q === 'high' ? 4 : q === 'med' ? 2 : 0;
+    this.composer.multisampling = this.isMobile ? 0 : (q === 'high' ? 4 : q === 'med' ? 2 : 0);
     if (this.sunLight) {
       const sz = q === 'low' ? 1024 : 2048;
       if (this.sunLight.shadow.mapSize.x !== sz) {
@@ -126,9 +132,9 @@ export class Renderer {
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
     this.frameTimes.length = 0;
     const max = Math.min(window.devicePixelRatio, this.maxDpr());
-    const min = this.quality === 'low' ? 0.65 : 0.78;
+    const min = this.isMobile ? 0.62 : (this.quality === 'low' ? 0.65 : 0.78);
     let next = this.pixelRatio;
-    if (avg > 1 / 46) next = Math.max(min, this.pixelRatio - 0.08);
+    if (avg > (this.isMobile ? 1 / 40 : 1 / 46)) next = Math.max(min, this.pixelRatio - 0.08);
     else if (avg < 1 / 56) next = Math.min(max, this.pixelRatio + 0.06);
     if (Math.abs(next - this.pixelRatio) > 0.02) { this.pixelRatio = next; this.resize(); }
   }

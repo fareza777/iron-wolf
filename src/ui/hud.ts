@@ -50,6 +50,7 @@ export class Hud {
   setCinematic(on: boolean, skippable = false) {
     this.root.classList.toggle('cinematic', on);
     $('skip-hint').classList.toggle('hidden', !(on && skippable));
+    document.getElementById('touch-skip')?.classList.toggle('hidden', !(on && skippable));
   }
   fade(toBlack: boolean) { $('fade').style.opacity = toBlack ? '1' : '0'; }
   setCockpit(on: boolean) { $('cockpit').classList.toggle('hidden', !on); this.root.classList.toggle('in-cockpit', on); }
@@ -201,6 +202,7 @@ export class Hud {
 
   update(dt: number, s: {
     armor: number; heat: number; fuel: number; missileCd: number; laserCd: number; dashCd: number; ventCd: number; shieldCd?: number; shieldActive?: boolean; strikeCharge?: number;
+    grounded?: boolean; slamCd?: number;
     shutdown: boolean; overcharged: boolean; score: number; combo: number;
     yaw: number; legYaw: number; camera: THREE.Camera; lock: LockInfo | null; playerPos: THREE.Vector3; blips: RadarBlip[]; onTarget?: boolean;
   }) {
@@ -231,6 +233,33 @@ export class Hud {
       $('strike-cd').textContent = ch >= 100 ? 'READY' : `${ch}%`;
     }
     $('w-cannon').classList.toggle('cooldown', s.shutdown);
+
+    // Sync mobile touch combat button states (zero DOM overhead when hidden)
+    if (document.body.classList.contains('is-touch')) {
+      const syncBtn = (id: string, cdId: string, cd: number, text?: string) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.classList.toggle('cd', cd > 0);
+        const em = document.getElementById(cdId);
+        if (em) em.textContent = text !== undefined ? text : (cd > 0 ? cd.toFixed(1) : '');
+      };
+      syncBtn('t-missile', 't-missile-cd', s.missileCd);
+      syncBtn('t-laser', 't-laser-cd', s.laserCd);
+      syncBtn('t-dash', 't-dash-cd', s.dashCd);
+      syncBtn('t-shield', 't-shield-cd', s.shieldActive ? 0 : (s.shieldCd ?? 0), s.shieldActive ? 'ON' : (s.shieldCd ?? 0) > 0 ? (s.shieldCd ?? 0).toFixed(1) : '');
+      syncBtn('t-vent', 't-vent-cd', s.ventCd);
+      document.getElementById('t-vent')?.classList.toggle('hot', s.heat >= 68 && s.ventCd <= 0);
+      const ch = Math.floor(s.strikeCharge ?? 0);
+      const stBtn = document.getElementById('t-strike');
+      if (stBtn) {
+        stBtn.classList.toggle('cd', ch < 100);
+        stBtn.classList.toggle('ready', ch >= 100);
+        const sem = document.getElementById('t-strike-cd');
+        if (sem) sem.textContent = ch >= 100 ? 'GO!' : `${ch}%`;
+      }
+      document.getElementById('t-slam')?.classList.toggle('hidden', !!s.grounded || (s.slamCd ?? 0) > 0);
+      document.getElementById('t-fire')?.classList.toggle('cd', s.shutdown);
+    }
 
     $('score-val').textContent = s.score.toLocaleString();
     const comboEl = $('combo-val');
