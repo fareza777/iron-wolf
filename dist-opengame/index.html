@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#120e0a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="description" content="IRON WOLF — Heavy 3D mech action shooter across 5 chapters, 4 biomes, Survival, and Boss Rush. Built for desktop and mobile browsers." />
+  <meta property="og:title" content="IRON WOLF — 3D Mech Action Shooter" />
+  <meta property="og:description" content="Pilot the WLF-7 Iron Wolf mech through a 5-chapter war campaign, endless survival, and titan boss rush." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="./og-cover.jpg" />
+  
+  <title>IRON WOLF — Kessel Front</title>
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" href="./favicon.png" sizes="64x64" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" sizes="180x180" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <script type="module" crossorigin src="./assets/index-BSCw34UA.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-D7Oorujt.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="loading" class="screen">
+    <div class="brand"><span class="brand-top">IRON</span><span class="brand-bottom">WOLF</span></div>
+    <div class="load-bar"><div id="load-fill"></div></div>
+    <div id="load-text">INITIALIZING NEURAL LINK…</div>
+    <div class="load-intel">2187 · TESSARACT — WHOEVER HOLDS KESSEL'S WATER SPIRES HOLDS LIFE.</div>
+  </div>
+
+  <div id="title" class="screen hidden">
+    <div class="title-wrap">
+      <div class="brand big"><span class="brand-top">IRON</span><span class="brand-bottom">WOLF</span></div>
+      <div class="subtitle">5-CHAPTER CAMPAIGN · 10 BATTLE ZONES</div>
+      <div id="career-bar" class="career-bar"></div>
+      <div class="mode-row">
+        <button id="btn-start" class="btn">CAMPAIGN <small>5 CHAPTERS</small></button>
+        <button id="btn-survival" class="btn btn-cyan">SURVIVAL <small>ENDLESS WAVES</small></button>
+        <button id="btn-bossrush" class="btn btn-red">BOSS RUSH <small>3 TITANS</small></button>
+      </div>
+      <div class="sub-row">
+        <button id="btn-hangar" class="btn btn-alt">MECH HANGAR <small id="title-scrap">0 SCRAP</small></button>
+        <button id="btn-settings" class="btn btn-alt">SETTINGS &amp; QUALITY</button>
+      </div>
+      <div class="controls">
+        <div><b>WASD</b> Move / Strafe</div><div><b>MOUSE</b> Torso / Aim</div>
+        <div><b>1 / 2 / 3</b> Primary Weapon</div><div><b>RMB</b> LRM-12 Missiles</div>
+        <div><b>E</b> ER Heavy Laser</div><div><b>F</b> Aegis Shield</div>
+        <div><b>Q</b> Thruster Dash</div><div><b>R</b> Coolant Vent</div>
+        <div><b>SPACE / C</b> Jets / Slam</div><div><b>G / V</b> Air Strike / Cockpit</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="cinebars"><div class="bar top"></div><div class="bar bottom"></div></div>
+    <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div><div id="hitmarker"></div><div id="dmg-dir"></div></div>
+    <div id="dmg-layer"></div>
+    <div id="crit-pop">CRIT</div>
+    <div id="lock" class="hidden">
+      <svg id="lock-svg" viewBox="-60 -60 120 120" width="120" height="120">
+        <g id="lock-spin"><circle r="44" class="lk-ring" /><circle r="44" class="lk-ticks" /></g>
+        <circle id="lock-arc" r="38" class="lk-arc" transform="rotate(-90)" />
+        <g id="lock-brackets">
+          <path d="M-30 -18 V-30 H-18 M18 -30 H30 V-18 M30 18 V30 H18 M-18 30 H-30 V18" class="lk-br" />
+        </g>
+        <path d="M0 -10 V-4 M0 4 V10 M-10 0 H-4 M4 0 H10" class="lk-cross" />
+      </svg>
+      <div id="lock-tag">LOCK</div>
+      <div id="lock-info"><i class="lk-lead"></i><span id="lock-name"></span><span id="lock-dist"></span><div class="lock-bar"><div id="lock-hp"></div></div></div>
+    </div>
+    <canvas id="radar" width="160" height="160"></canvas>
+    <div id="scorebox">
+      <div id="score-val">0</div>
+      <div id="combo-val" class="hidden">x1</div>
+    </div>
+    <div id="skip-hint" class="hidden">PRESS <b>SPACE</b> TO SKIP</div>
+    <div id="objective">
+      <div class="obj-label" id="sector-label">SECTOR 1/5</div>
+      <div id="obj-text"></div>
+    </div>
+    <div id="radio" class="hidden" data-who="hask">
+      <div id="radio-portrait"></div>
+      <div class="radio-body">
+        <div class="radio-head"><span id="radio-name"></span><span class="radio-wave"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div id="radio-text"></div>
+      </div>
+    </div>
+    <div id="status">
+      <div class="stat"><span>ARMOR</span><div class="meter"><div id="armor-fill"></div></div></div>
+      <div class="stat"><span>HEAT</span><div class="meter heat"><div id="heat-fill"></div></div><em id="overcharge-tag" class="hidden">+25%</em></div>
+      <div class="stat"><span>JETS</span><div class="meter jets"><div id="jet-fill"></div></div></div>
+    </div>
+    <div id="weapons">
+      <div class="wpn-tabs" id="wpn-tabs"><span data-w="autocannon" class="active">1 AC/20</span><span data-w="railrifle">2 RAIL</span><span data-w="flak">3 FLAK</span></div>
+      <div class="wpn" id="w-cannon"><b>LMB</b> <span id="cannon-name">AC/20 AUTOCANNON</span></div>
+      <div class="wpn" id="w-missile"><b>RMB</b> LRM-12 SALVO <i id="missile-cd"></i></div>
+      <div class="wpn" id="w-laser"><b>E</b> ER HEAVY LASER <i id="laser-cd"></i></div>
+      <div class="wpn" id="w-shield"><b>F</b> AEGIS SHIELD <i id="shield-cd"></i></div>
+      <div class="wpn" id="w-dash"><b>Q</b> THRUSTER DASH <i id="dash-cd"></i></div>
+      <div class="wpn" id="w-vent"><b>R</b> COOLANT VENT <i id="vent-cd"></i></div>
+      <div class="wpn" id="w-strike"><b>G</b> AIR STRIKE <i id="strike-cd">35%</i></div>
+    </div>
+    <div id="medal-toast" class="hidden"></div>
+    <div id="boss" class="hidden">
+      <div id="boss-name">WARLORD-CLASS ASSAULT MECH</div>
+      <div class="meter boss"><div id="boss-fill"></div></div>
+      <div class="boss-stagger-row"><div class="meter stagger"><div id="boss-stagger-fill"></div></div><span id="boss-stagger-tag">STAGGER</span></div>
+    </div>
+    <div id="obj-marker" class="hidden"><svg viewBox="-20 -20 40 40" width="40" height="40"><path d="M0 -15 L12 0 L0 15 L-12 0 Z" class="om-o"/><path d="M0 -7 L6 0 L0 7 L-6 0 Z" class="om-i"/></svg><i class="om-arrow"></i><span id="obj-label">OBJECTIVE</span><span id="obj-dist"></span></div>
+    <div id="compass"><div id="compass-strip"></div><div id="waypoint"></div></div>
+    <div id="warning" class="hidden"></div>
+    <div id="killfeed"></div>
+    <div id="damage-vignette"></div>
+    <div id="cockpit" class="hidden"></div>
+    <div id="titlecard" class="hidden"><div id="tc-small"></div><div id="tc-big"></div></div>
+    <!-- Mobile & Tablet Multi-Touch Mech Controls (auto-shown only on touch devices during gameplay) -->
+    <div id="touch-ui">
+      <div id="joy-zone">
+        <div id="joy-base"><div id="joy-knob"></div></div>
+      </div>
+      <div id="aim-zone"></div>
+      <div id="touch-top">
+        <button type="button" class="t-mini" data-act="pause" aria-label="Pause">II</button>
+        <button type="button" class="t-mini" id="t-wpn" data-act="weapon">AC/20</button>
+        <button type="button" class="t-mini" data-act="cockpit">CAM</button>
+      </div>
+      <div id="touch-actions">
+        <button type="button" class="t-btn t-strike" id="t-strike" data-act="strike"><span>STRIKE</span><em id="t-strike-cd">35%</em></button>
+        <button type="button" class="t-btn t-vent" id="t-vent" data-act="vent"><span>VENT</span><em id="t-vent-cd"></em></button>
+        <button type="button" class="t-btn t-shield" id="t-shield" data-act="shield"><span>SHIELD</span><em id="t-shield-cd"></em></button>
+        <button type="button" class="t-btn t-dash" id="t-dash" data-act="dash"><span>DASH</span><em id="t-dash-cd"></em></button>
+        <button type="button" class="t-btn t-laser" id="t-laser" data-act="laser"><span>LASER</span><em id="t-laser-cd"></em></button>
+        <button type="button" class="t-btn t-missile" id="t-missile" data-act="missile"><span>LRM</span><em id="t-missile-cd"></em></button>
+        <button type="button" class="t-btn t-jet" id="t-jet" data-act="jet"><span>JET</span></button>
+        <button type="button" class="t-btn t-slam hidden" id="t-slam" data-act="slam"><span>SLAM</span></button>
+        <button type="button" class="t-btn t-fire" id="t-fire" data-act="fire"><span>FIRE</span></button>
+      </div>
+      <button type="button" id="touch-skip" class="t-skip hidden" data-act="skip">SKIP &raquo;</button>
+    </div>
+    <div id="fade"></div>
+  </div>
+  <div id="rotate-hint" class="hidden"><span>ROTATE DEVICE TO LANDSCAPE FOR FULL MECH HUD</span><button type="button" id="rotate-dismiss">&times;</button></div>
+
+  <!-- Between-Sector / Between-Wave Field Upgrade Modal -->
+  <div id="upgrade-screen" class="hidden">
+    <div class="upg-wrap">
+      <div class="upg-title" id="upg-title">FIELD UPGRADE POD</div>
+      <div class="upg-sub">SELECT ONE TACTICAL MODIFICATION (CLICK OR PRESS 1 / 2 / 3)</div>
+      <div id="upg-cards" class="upg-cards"></div>
+    </div>
+  </div>
+
+  <!-- Campaign 5-Chapter Select Modal -->
+  <div id="chapters" class="hidden">
+    <div class="hgr-panel ch-panel">
+      <div class="hgr-head">
+        <div><div class="set-title">CAMPAIGN · 5 CHAPTERS</div><div class="hgr-sub">4 DISTINCT BIOMES · 10 BATTLE ZONES · PLAY CONTINUOUSLY OR DEPLOY</div></div>
+        <div class="hgr-scrap" id="ch-bb-count">0/10 LOGS</div>
+      </div>
+      <div id="ch-list" class="ch-list"></div>
+      <div class="set-actions">
+        <button id="btn-ch-deploy" class="btn">START CHAPTER 1</button>
+        <button id="btn-ch-close" class="btn btn-alt">BACK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Permanent Hangar & Loadout Modal (100% deterministic Salvage Scrap progression) -->
+  <div id="hangar" class="hidden">
+    <div class="hgr-panel">
+      <div class="hgr-head">
+        <div><div class="set-title">MECH HANGAR · WLF-7 IRONWOLF</div><div class="hgr-sub">EARN SALVAGE SCRAP IN CAMPAIGN, SURVIVAL &amp; BOSS RUSH</div></div>
+        <div class="hgr-scrap"><span id="hgr-scrap-val">0</span> SCRAP</div>
+      </div>
+      <div class="hgr-sec-title">PRIMARY ARMAMENT (ALSO SWITCHABLE IN COMBAT WITH 1 / 2 / 3)</div>
+      <div id="hgr-weapons" class="hgr-grid-3"></div>
+      <div class="hgr-sec-title">CHASSIS PERMANENT UPGRADES</div>
+      <div id="hgr-upgrades" class="hgr-grid-2"></div>
+      <div class="hgr-sec-title">ARMOR COATING (LIVE PREVIEW)</div>
+      <div id="hgr-paints" class="hgr-grid-3"></div>
+      <div class="hgr-sec-title">TACTICAL MEDALS (BONUS SALVAGE SCRAP)</div>
+      <div id="hgr-medals" class="hgr-grid-2"></div>
+      <div class="set-actions">
+        <button id="btn-hangar-close" class="btn">DONE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause & Settings Modal -->
+  <div id="settings" class="hidden">
+    <div class="set-panel">
+      <div class="set-title">SYSTEM SETTINGS</div>
+      <div class="set-row">
+        <span>GRAPHICS</span>
+        <div class="q-btns" id="q-btns">
+          <button type="button" data-q="low">LOW</button>
+          <button type="button" data-q="med">MED</button>
+          <button type="button" data-q="high">HIGH</button>
+        </div>
+      </div>
+      <label>SENSITIVITY <input type="range" id="set-sens" min="0.001" max="0.006" step="0.0002"><span></span></label>
+      <label class="set-check">INVERT Y-AXIS <input type="checkbox" id="set-invert"></label>
+      <label>MASTER <input type="range" id="vol-master" min="0" max="1" step="0.05"><span></span></label>
+      <label>AMBIENCE <input type="range" id="vol-ambience" min="0" max="1" step="0.05"><span></span></label>
+      <label>SFX <input type="range" id="vol-sfx" min="0" max="1" step="0.05"><span></span></label>
+      <label class="set-check">MUTE ALL <input type="checkbox" id="vol-mute"></label>
+      <div class="set-hint">Press <b>ESC</b> or <b>P</b> in game to pause · <b>M</b> to mute</div>
+      <div class="set-actions">
+        <button id="btn-settings-close" class="btn">RESUME</button>
+        <button id="btn-quit" class="btn btn-alt hidden">TITLE MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="end" class="screen hidden">
+    <div class="title-wrap">
+      <div id="end-rank" class="end-rank hidden">S</div>
+      <div id="end-title" class="end-title">MISSION COMPLETE</div>
+      <div id="end-stats"></div>
+      <div id="end-sub" class="subtitle">KESSEL COMPACT VICTORY</div>
+      <div class="mode-row">
+        <button id="btn-restart" class="btn">REDEPLOY</button>
+        <button id="btn-revive" class="btn btn-cyan hidden">EMERGENCY REVIVE <small>FULL ARMOR</small></button>
+        <button id="btn-end-menu" class="btn btn-alt">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

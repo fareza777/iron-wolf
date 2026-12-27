@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { storageGet, storageSet } from './storage';
 
 const FILES: Record<string, number> = {
   cannon: 3, explosion: 5, step: 4, hit_metal: 3, missile: 3, laser: 2,
@@ -34,12 +35,12 @@ export class Audio {
     this.ambVol = this.ctx.createGain(); this.ambVol.connect(this.master);
     this.ambBus = this.ctx.createGain(); this.ambBus.gain.value = 0.0; this.ambBus.connect(this.ambVol);
     try {
-      const saved = JSON.parse(localStorage.getItem('iw_audio') ?? '{}');
+      const saved = JSON.parse(storageGet('iw_audio') ?? '{}');
       if (typeof saved.master === 'number') this.volumes.master = saved.master;
       if (typeof saved.ambience === 'number') this.volumes.ambience = saved.ambience;
       else if (typeof saved.music === 'number') this.volumes.ambience = saved.music;
       if (typeof saved.sfx === 'number') this.volumes.sfx = saved.sfx;
-      this.muted = !!JSON.parse(localStorage.getItem('iw_muted') ?? 'false');
+      this.muted = !!JSON.parse(storageGet('iw_muted') ?? 'false');
     } catch { /* defaults */ }
     this.applyVolumes();
     // Unlock WebAudio reliably on iOS Safari & Android Chrome on first user gesture
@@ -65,12 +66,12 @@ export class Audio {
 
   resume() { if (this.ctx.state !== 'running') this.ctx.resume(); }
 
-  setMuted(m: boolean) { this.muted = m; try { localStorage.setItem('iw_muted', JSON.stringify(m)); } catch { /* ignore */ } this.applyVolumes(); }
+  setMuted(m: boolean) { this.muted = m; try { storageSet('iw_muted', JSON.stringify(m)); } catch { /* ignore */ } this.applyVolumes(); }
   setAdMuted(m: boolean) { this.adMuted = m; this.applyVolumes(); }
   setHiddenMuted(m: boolean) { this.hiddenMuted = m; this.applyVolumes(); }
   setVolume(k: 'master' | 'ambience' | 'sfx', v: number) {
     this.volumes[k] = v;
-    try { localStorage.setItem('iw_audio', JSON.stringify(this.volumes)); } catch { /* ignore */ }
+    try { storageSet('iw_audio', JSON.stringify(this.volumes)); } catch { /* ignore */ }
     this.applyVolumes();
   }
   private applyVolumes() {

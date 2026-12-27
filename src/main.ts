@@ -22,12 +22,13 @@ import { crazy } from './platform';
 import { Autopilot } from './game/autopilot';
 import { AegisDrone, AssaultGunship, Drone, Enemy, HoverTank, LaserTurret, MortarTank, RelayBeacon, WalkerMech } from './game/enemies';
 import { later, tickSchedule } from './core/schedule';
+import { storageGet, storageSet } from './core/storage';
 
 const $ = (id: string) => document.getElementById(id)!;
 
 interface Career { bestScore: number; bestRank: string; maxWave: number; totalKills: number; bestTime: number; maxStage: number }
 function loadCareer(): Career {
-  try { return Object.assign({ bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0, maxStage: 0 }, JSON.parse(localStorage.getItem('iw_career') ?? '{}')); }
+  try { return Object.assign({ bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0, maxStage: 0 }, JSON.parse(storageGet('iw_career') ?? '{}')); }
   catch { return { bestScore: 0, bestRank: '-', maxWave: 0, totalKills: 0, bestTime: 0, maxStage: 0 }; }
 }
 const CHAPTERS = [
@@ -39,7 +40,7 @@ const CHAPTERS = [
 ];
 const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 function saveCareer(c: Career) {
-  try { localStorage.setItem('iw_career', JSON.stringify(c)); } catch { /* ignore */ }
+  try { storageSet('iw_career', JSON.stringify(c)); } catch { /* ignore */ }
 }
 function computeRank(s: Game['stats']) {
   const acc = s.shots ? s.hits / s.shots : 0;
@@ -56,6 +57,7 @@ async function boot() {
   const canvas = $('game') as HTMLCanvasElement;
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(WORLD.fogColor, WORLD.fogDensity);
+  await crazy.init();
   const renderer = new Renderer(canvas, scene);
   scene.add(renderer.camera);
   const cockpit3D = new Cockpit3D(renderer.camera);
@@ -68,7 +70,7 @@ async function boot() {
   let upgradeOpen = false;
   let adPausedScale = 1;
 
-  await crazy.init({
+  crazy.setHooks({
     onAdPause: (paused) => {
       audio.setAdMuted(paused);
       if (paused && playing) { adPausedScale = g.timeScale || 1; g.timeScale = 0; input.enabled = false; }
@@ -79,7 +81,11 @@ async function boot() {
 
   const fill = $('load-fill') as HTMLElement;
   let pa = 0, pb = 0;
-  const prog = () => { fill.style.width = `${(pa * 0.85 + pb * 0.15) * 100}%`; };
+  const prog = () => {
+    const f = pa * 0.85 + pb * 0.15;
+    fill.style.width = `${f * 100}%`;
+    crazy.loadingProgress(f);
+  };
   crazy.loadingStart();
   await Promise.all([
     assets.load(renderer.gl, (f) => { pa = f; prog(); }),
@@ -547,6 +553,8 @@ async function boot() {
     if (win && currentMode === 'campaign' && (c.bestTime <= 0 || s.time < c.bestTime)) c.bestTime = Math.round(s.time);
     if (currentMode === 'survival' && s.wave > c.maxWave) c.maxWave = s.wave;
     saveCareer(c);
+    crazy.submitScore(s.score);
+    crazy.levelEnd(win);
 
     const rankEl = $('end-rank');
     rankEl.textContent = `RANK ${rank}`;

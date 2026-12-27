@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { heightAt } from '../world/terrain';
 import { noise2 } from '../core/noise';
+import { storageGet, storageSet } from '../core/storage';
 
 /** Over-the-shoulder chase cam with spring lag, cockpit mode, trauma-based shake and cinematic overrides. */
 export class CameraRig {
@@ -29,19 +30,19 @@ export class CameraRig {
 
   constructor(readonly cam: THREE.PerspectiveCamera) {
     try {
-      const s = Number(localStorage.getItem('iw_sens'));
+      const s = Number(storageGet('iw_sens'));
       if (s >= 0.0005 && s <= 0.01) this.sensitivity = s;
-      this.invertY = localStorage.getItem('iw_invert') === '1';
+      this.invertY = storageGet('iw_invert') === '1';
     } catch { /* defaults */ }
   }
 
   setSensitivity(v: number) {
     this.sensitivity = v;
-    try { localStorage.setItem('iw_sens', String(v)); } catch { /* ignore */ }
+    try { storageSet('iw_sens', String(v)); } catch { /* ignore */ }
   }
   setInvertY(v: boolean) {
     this.invertY = v;
-    try { localStorage.setItem('iw_invert', v ? '1' : '0'); } catch { /* ignore */ }
+    try { storageSet('iw_invert', v ? '1' : '0'); } catch { /* ignore */ }
   }
 
   aimDir(out = new THREE.Vector3()) {

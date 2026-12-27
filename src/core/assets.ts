@@ -24,6 +24,18 @@ function sanitizeNormals(geo: THREE.BufferGeometry) {
   if (bad) n.needsUpdate = true;
 }
 
+/** Retry transient CDN/network failures (they do happen on real user connections). */
+async function retry<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i < tries; i++) {
+    try { return await fn(); } catch (e) {
+      lastErr = e;
+      if (i + 1 < tries) await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 export class Assets {
   models = new Map<string, GLTF>();
   textures = new Map<string, THREE.Texture>();
@@ -39,7 +51,7 @@ export class Assets {
     const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     const maxAniso = Math.min(isMobile ? 4 : 8, gl.capabilities.getMaxAnisotropy());
     for (const n of MODEL_NAMES) {
-      jobs.push(track(this.gltf.loadAsync(`models/${n}.glb`).then((g) => {
+      jobs.push(track(retry(() => this.gltf.loadAsync(`models/${n}.glb`)).then((g) => {
         g.scene.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh) {
@@ -57,17 +69,17 @@ export class Assets {
       'aerial_asphalt_01_diff', 'aerial_asphalt_01_nor', 'aerial_asphalt_01_arm',
     ];
     for (const t of texList) {
-      jobs.push(track(this.tex.loadAsync(`tex/${t}.webp`).then((tx) => {
+      jobs.push(track(retry(() => this.tex.loadAsync(`tex/${t}.webp`)).then((tx) => {
         tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
         tx.anisotropy = maxAniso;
         if (t.endsWith('_diff')) tx.colorSpace = THREE.SRGBColorSpace;
         this.textures.set(t, tx);
       })));
     }
-    jobs.push(track(this.tex.loadAsync('env/sky_2k.webp').then((tx) => {
+    jobs.push(track(retry(() => this.tex.loadAsync('env/sky_2k.webp')).then((tx) => {
       tx.colorSpace = THREE.SRGBColorSpace; tx.mapping = THREE.EquirectangularReflectionMapping; this.textures.set('sky', tx);
     })));
-    jobs.push(track(new HDRLoader().loadAsync('env/sky_256.hdr').then((tx) => {
+    jobs.push(track(retry(() => new HDRLoader().loadAsync('env/sky_256.hdr')).then((tx) => {
       tx.mapping = THREE.EquirectangularReflectionMapping; this.envHDR = tx;
     })));
     await Promise.all(jobs);

@@ -1,0 +1,3 @@
+game_id = "j97a7b30ndcpm60g8nz7ktfawh8m3agk"
+upload_dir = "dist-wavedash"
+entrypoint = "index.html"

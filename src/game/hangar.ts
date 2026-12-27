@@ -1,4 +1,5 @@
 import type { PlayerMods, PrimaryWeaponId } from './context';
+import { storageGet, storageSet } from '../core/storage';
 
 export type PaintId = 'olive' | 'dune' | 'obsidian';
 
@@ -68,7 +69,7 @@ export function loadHangar(): HangarSave {
     levels: { chassis: 0, cooling: 0, ordnance: 0, thrusters: 0 },
   };
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const raw = JSON.parse(storageGet(KEY) ?? '{}');
     return {
       scrap: Math.max(0, Number(raw.scrap) || 0),
       weapon: WEAPONS.some((w) => w.id === raw.weapon) ? raw.weapon : 'autocannon',
@@ -87,7 +88,7 @@ export function loadHangar(): HangarSave {
 }
 
 export function saveHangar(h: HangarSave) {
-  try { localStorage.setItem(KEY, JSON.stringify(h)); } catch { /* ignore */ }
+  try { storageSet(KEY, JSON.stringify(h)); } catch { /* ignore */ }
 }
 
 export function applyHangarToMods(h: HangarSave, mods: PlayerMods) {

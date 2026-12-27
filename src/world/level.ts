@@ -405,7 +405,8 @@ export class Level {
   /** Elevated highway across the avenue (story "overpass"): mechs walk under the deck, pillars and abutment collide. */
   private addOverpass(x: number, z: number) {
     this.place('lm_overpass', x, z, 0, 1, false);
-    const gh = this.batches.get('lm_overpass')!.at(-1)!.base;
+    const gh = this.batches.get('lm_overpass')?.at(-1)?.base;
+    if (gh == null) return;
     const box = (cx: number, hx: number, hz: number, base: number, top: number) => this.colliders.push({ x: x + cx, z, hx, hz, c: 1, s: 0, top: gh + top, base: gh + base });
     for (const px of [-36, -12, 12, 36]) box(px, 1.5, 1.7, -2, 12);
     box(-63, 3, 7.5, -2, 15);

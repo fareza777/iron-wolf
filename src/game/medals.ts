@@ -1,3 +1,5 @@
+import { storageGet, storageSet } from '../core/storage';
+
 /** Deterministic Tactical Medals / Achievements (localStorage, zero gacha) awarding bonus Salvage Scrap. */
 export interface MedalSpec {
   id: string;
@@ -27,7 +29,7 @@ const KEY = 'iw_medals_v1';
 
 export function loadMedals(): MedalSave {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    const raw = JSON.parse(storageGet(KEY) ?? '{}');
     return {
       unlocked: Array.isArray(raw.unlocked) ? raw.unlocked : [],
       blackBoxes: Array.isArray(raw.blackBoxes) ? raw.blackBoxes : [],
@@ -39,7 +41,7 @@ export function loadMedals(): MedalSave {
 }
 
 export function saveMedals(m: MedalSave) {
-  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* ignore */ }
+  try { storageSet(KEY, JSON.stringify(m)); } catch { /* ignore */ }
 }
 
 export function unlockMedal(save: MedalSave, id: string): MedalSpec | null {

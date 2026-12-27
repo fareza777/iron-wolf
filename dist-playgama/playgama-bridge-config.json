@@ -1,0 +1,19 @@
+{
+  "advertisement": {
+    "minimumDelayBetweenInterstitial": 60,
+    "interstitial": {
+      "preloadOnStart": "level_completed",
+      "placementFallback": "level_completed",
+      "placements": [
+        { "id": "level_completed" }
+      ]
+    },
+    "rewarded": {
+      "preloadOnStart": "emergency_revive",
+      "placementFallback": "emergency_revive",
+      "placements": [
+        { "id": "emergency_revive" }
+      ]
+    }
+  }
+}

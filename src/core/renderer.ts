@@ -5,6 +5,7 @@ import {
 } from 'postprocessing';
 import { GradeEffect } from './grade';
 import { N8AOPostPass } from 'n8ao';
+import { storageGet, storageSet } from './storage';
 
 export type Quality = 'low' | 'med' | 'high';
 
@@ -28,7 +29,7 @@ export class Renderer {
     const dbg = new URLSearchParams(location.search);
     const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     this.isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (coarse && Math.min(innerWidth, innerHeight) <= 900);
-    const saved = (localStorage.getItem('iw_quality') as Quality | null);
+    const saved = (storageGet('iw_quality') as Quality | null);
     if (dbg.has('ao')) this.quality = 'high';
     else if (dbg.has('noao')) this.quality = 'med';
     else if (saved === 'low' || saved === 'med' || saved === 'high') this.quality = saved;
@@ -87,7 +88,7 @@ export class Renderer {
 
   applyQuality(q: Quality) {
     this.quality = q;
-    try { localStorage.setItem('iw_quality', q); } catch { /* ignore */ }
+    try { storageSet('iw_quality', q); } catch { /* ignore */ }
     if (this.aoPass) this.aoPass.enabled = q === 'high';
     this.composer.multisampling = this.isMobile ? 0 : (q === 'high' ? 4 : q === 'med' ? 2 : 0);
     if (this.sunLight) {

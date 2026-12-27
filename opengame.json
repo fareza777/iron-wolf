@@ -1,0 +1,9 @@
+{
+  "$schema": "https://opengame.io/schema/opengame.json",
+  "title": "IRON WOLF: Kessel Front",
+  "description": "Pilot the WLF-7 Iron Wolf, the last operational assault mech of the Compact, across a 5-chapter war campaign, endless survival and titan boss rush. Heavy 3D mech action in the browser: autocannon, railgun, missiles, heavy laser, jump jets and a hangar to upgrade it all.",
+  "genre": "shooter-survival",
+  "kind": "game",
+  "build": { "command": "npm run build:opengame", "output": "dist-opengame" },
+  "controls": ["keyboard", "mouse", "gamepad"]
+}
